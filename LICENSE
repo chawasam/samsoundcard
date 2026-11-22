@@ -6,8 +6,10 @@ https://github.com/chawasam/samsoundcard
 ENGLISH
 ====================================================================
 
-"The Software" means SamSoundCard: its source code, compiled programs and installers, and any
-modified version of them.
+"The Software" means SamSoundCard: its source code, compiled programs and installers, any
+modified version of them, and any part of the source code, whether used alone or inside another
+program (for example, its audio engine copied into a different app). Everything this license says
+about the Software applies to each such part.
 
 1. WHAT YOU MAY DO
    You may, free of charge:
@@ -54,7 +56,8 @@ from the author.
 ====================================================================
 
 "ซอฟต์แวร์" หมายถึง SamSoundCard ได้แก่ ซอร์สโค้ด โปรแกรมที่คอมไพล์แล้ว ไฟล์ติดตั้ง
-และฉบับที่ถูกแก้ไขทุกฉบับ
+ฉบับที่ถูกแก้ไขทุกฉบับ และส่วนใดส่วนหนึ่งของซอร์สโค้ด ไม่ว่าจะใช้แยกเดี่ยวหรือนำไปใส่ในโปรแกรมอื่น
+(เช่น นำ audio engine ไปใช้ในแอปอื่น) ทุกข้อในสัญญานี้ที่พูดถึงซอฟต์แวร์ ใช้กับส่วนนั้นด้วย
 
 1. สิ่งที่ทำได้
    ทำได้ฟรีโดยไม่ต้องขออนุญาต:
