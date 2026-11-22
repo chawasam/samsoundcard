@@ -33,3 +33,9 @@ export function t(key, vars) {
   }
   return text
 }
+
+/** A bank still on its default name ("Bank 2" / "แบงก์ 2") shows in the current language. */
+export function bankName(name) {
+  const m = /^(?:Bank|แบงก์) (\d+)$/.exec(name || '')
+  return m ? t('bank.defaultName', { n: m[1] }) : name
+}

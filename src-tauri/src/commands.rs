@@ -471,8 +471,37 @@ pub fn get_peaks(state: State<'_, Mutex<AppCore>>, bank: usize, key: u16) -> Res
     let core = state.lock().map_err(|e| e.to_string())?;
     Ok(match core.keymap.slot(bank, key).and_then(|s| s.file.as_ref()) {
         Some(f) => core.audio.peaks(Path::new(f)),
-        None => vec![[0.0, 0.0]; 2048],
+        None => Vec::new(),
     })
+}
+
+/// Called every few seconds: a file that was missing when the keymap opened (e.g. on a USB
+/// drive plugged in later) comes back on its key without a restart.
+pub fn revive_missing(app: &AppHandle) {
+    let state = match app.try_state::<Mutex<AppCore>>() {
+        Some(s) => s,
+        None => return,
+    };
+    let missing = match state.lock() {
+        Ok(core) => core.missing.clone(),
+        Err(_) => return,
+    };
+    // Probe outside the lock: a dead network path can take seconds.
+    let back: Vec<String> = missing.into_iter().filter(|f| Path::new(f).exists()).collect();
+    if back.is_empty() {
+        return;
+    }
+    let mut core = match state.lock() {
+        Ok(c) => c,
+        Err(_) => return,
+    };
+    for f in &back {
+        core.audio.evict(Path::new(f));
+    }
+    core.missing.retain(|f| !back.contains(f));
+    let (map, target) = (core.keymap.clone(), core.prefs.loudness_target);
+    core.audio.sync_bank(&map, target);
+    emit_state(app, &core);
 }
 
 #[tauri::command]

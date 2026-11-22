@@ -360,7 +360,7 @@ export default function KeyPanel({ state, selected, play }) {
                   title={t('help.mode.' + mode.id)}
                   onClick={() => commitPatch(mode.patch)}
                   className={clsx(
-                    'flex h-11 flex-col items-center justify-center gap-0.5 rounded-md border px-0.5 text-center transition-colors duration-150',
+                    'flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-md border px-0.5 py-1 text-center transition-colors duration-150',
                     active
                       ? 'border-violet-400 bg-violet-500 text-white shadow'
                       : 'border-zinc-300 text-zinc-700 hover:border-violet-400 hover:bg-violet-500/10 dark:border-zinc-700 dark:text-zinc-200',

@@ -17,6 +17,14 @@ function fmt(sec) {
 
 const CLIP = 0.99
 
+// Display-only zoom so a quiet file fills the box instead of reading as a flat (broken) line.
+// Clipping colour still uses the real level. Capped so near-silence stays near the centre.
+function fitScale(peaks) {
+  let max = 0
+  for (const p of peaks) max = Math.max(max, Math.abs(p[0]), Math.abs(p[1]))
+  return max > 0 ? Math.min(8, 0.9 / max) : 1
+}
+
 export default function Waveform({ bank, keyId, slot, playPos, playLen, title, actions }) {
   const wrapRef = useRef(null)
   const canvasRef = useRef(null)
@@ -73,15 +81,15 @@ export default function Waveform({ bank, keyId, slot, playPos, playLen, title, a
       call('get_peaks', { bank, key: keyId })
         .then((result) => {
           if (cancelled) return
-          // All zeros = not decoded yet (e.g. a keymap just opened): never cache it, ask again.
-          const ready = Array.isArray(result) && result.some((p) => p[0] !== 0 || p[1] !== 0)
-          if (ready) {
+          // Empty = not decoded yet (keymap just opened, output device changed): ask again
+          // until it is, slowing to once a second; never cache it.
+          if (Array.isArray(result) && result.length > 0) {
             cacheRef.current.set(cacheKey, result)
             setPeaks(result)
             return
           }
           setPeaks([])
-          if (++tries < 20) retry = setTimeout(load, 250)
+          retry = setTimeout(load, Math.min(1000, 250 * 2 ** tries++))
         })
         .catch(() => setPeaks([]))
     load()
@@ -115,6 +123,7 @@ export default function Waveform({ bank, keyId, slot, playPos, playLen, title, a
       const wave = accent(400, '#a78bfa')
       // Draw at the key's volume, so boosting visibly grows the wave and shows where it clips.
       const gain = slot && slot.volume != null ? slot.volume : 1
+      const fit = fitScale(peaks)
       for (let px = 0; px < w; px++) {
         const sec = startSec + (px / w) * span
         if (sec < 0 || sec > duration) continue
@@ -122,8 +131,8 @@ export default function Waveform({ bank, keyId, slot, playPos, playLen, title, a
         const pair = peaks[bucket]
         const hi = pair[1] * gain
         const lo = pair[0] * gain
-        const y0 = h / 2 - clamp(hi, -1, 1) * (h / 2 - 6)
-        const y1 = h / 2 - clamp(lo, -1, 1) * (h / 2 - 6)
+        const y0 = h / 2 - clamp(hi * fit, -1, 1) * (h / 2 - 6)
+        const y1 = h / 2 - clamp(lo * fit, -1, 1) * (h / 2 - 6)
         // Red = clipping (peak at full scale after the key's volume), as in the web trim editor.
         ctx.fillStyle = hi >= CLIP || lo <= -CLIP ? '#ef4444' : wave
         ctx.fillRect(px, y0, 1, Math.max(1, y1 - y0))
@@ -174,10 +183,11 @@ export default function Waveform({ bank, keyId, slot, playPos, playLen, title, a
     ctx.clearRect(0, 0, w, h)
     if (peaks && peaks.length > 0) {
       ctx.fillStyle = 'rgba(161,161,170,0.6)'
+      const fit = fitScale(peaks)
       for (let px = 0; px < w; px++) {
         const pair = peaks[clamp(Math.floor((px / w) * peaks.length), 0, peaks.length - 1)]
-        const y0 = h / 2 - pair[1] * (h / 2 - 2)
-        const y1 = h / 2 - pair[0] * (h / 2 - 2)
+        const y0 = h / 2 - clamp(pair[1] * fit, -1, 1) * (h / 2 - 2)
+        const y1 = h / 2 - clamp(pair[0] * fit, -1, 1) * (h / 2 - 2)
         ctx.fillRect(px, y0, 1, Math.max(1, y1 - y0))
       }
     }

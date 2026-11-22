@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import clsx from 'clsx'
 import { call } from '../lib/api'
-import { t } from '../lib/i18n'
+import { bankName, t } from '../lib/i18n'
 
 export default function BankTabs({ state }) {
   const banks = state.keymap.banks
@@ -76,13 +76,13 @@ export default function BankTabs({ state }) {
               onClick={() => select(idx)}
               onDoubleClick={() => {
                 setEditing(idx)
-                setDraft(bank.name)
+                setDraft(bankName(bank.name))
               }}
               onContextMenu={(event) => {
                 event.preventDefault()
                 setConfirmRemove(null)
                 setConfirmReset(null)
-                setMenu({ idx, name: bank.name, x: event.clientX, y: event.clientY })
+                setMenu({ idx, name: bankName(bank.name), x: event.clientX, y: event.clientY })
               }}
               title={t('bank.rename') + ' / ' + t('bank.remove') + ' / ' + t('bank.reset')}
               className={clsx(
@@ -92,7 +92,7 @@ export default function BankTabs({ state }) {
                   : 'bg-zinc-200/70 text-zinc-600 hover:bg-zinc-300/80 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700',
               )}
             >
-              {bank.name}
+              {bankName(bank.name)}
             </button>
           )
         })}

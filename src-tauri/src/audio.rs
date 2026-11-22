@@ -36,7 +36,10 @@ enum PlMode {
 
 struct PlItem {
     file: PathBuf,
+    /// Key params without loudness: each item is normalised by its own LUFS when played.
     params: KeyParams,
+    /// Loudness target when auto-loudness is on.
+    target: Option<f64>,
 }
 
 struct PlRuntime {
@@ -402,11 +405,9 @@ impl AudioService {
         });
     }
 
+    /// Empty = not decoded yet (never zeros, which look like a real silent file).
     pub fn peaks(&self, path: &Path) -> Vec<[f32; 2]> {
-        match self.inner.get_sample(path) {
-            Some(s) => s.peaks.clone(),
-            None => vec![[0.0, 0.0]; 2048],
-        }
+        self.inner.get_sample(path).map(|s| s.peaks.clone()).unwrap_or_default()
     }
 
     pub fn sync_bank(&self, keymap: &Keymap, target: f64) {
@@ -501,14 +502,14 @@ impl AudioService {
     }
 
     fn play_item(&self, parent: u16, index: usize) {
-        let (file, params, len) = {
+        let (file, mut params, target, len) = {
             let rts = match self.inner.playlists.lock() {
                 Ok(r) => r,
                 Err(_) => return,
             };
             match rts.get(&parent) {
                 Some(rt) => match rt.items.get(index) {
-                    Some(i) => (i.file.clone(), i.params, rt.items.len()),
+                    Some(i) => (i.file.clone(), i.params, i.target, rt.items.len()),
                     None => return,
                 },
                 None => return,
@@ -518,6 +519,9 @@ impl AudioService {
             Ok(s) => s,
             Err(_) => return,
         };
+        if let (Some(t), Some(lufs)) = (target, sample.lufs) {
+            params.gain *= crate::model::loudness_gain(t, lufs);
+        }
         let vkey = {
             let mut owner = match self.inner.owner.lock() {
                 Ok(o) => o,
@@ -557,11 +561,13 @@ impl AudioService {
             Some(p) => p,
             None => return,
         };
-        let params = slot.to_params(target);
+        // The key's own LUFS belongs to its main file, not to the playlist items.
+        let params = KeySlot { lufs: None, ..slot.clone() }.to_params(target);
+        let target = slot.loudness_auto.then_some(target);
         let mut items: Vec<PlItem> = pl
             .items
             .iter()
-            .map(|i| PlItem { file: PathBuf::from(&i.file), params })
+            .map(|i| PlItem { file: PathBuf::from(&i.file), params, target })
             .collect();
         if pl.shuffle {
             shuffle_items(&mut items);
@@ -581,13 +587,33 @@ impl AudioService {
                     Err(_) => return,
                 };
                 let rt = rts.entry(key).or_insert_with(|| PlRuntime {
-                    items,
+                    items: Vec::new(),
                     mode,
                     looped: pl.looped,
                     shuffle: pl.shuffle,
                     next: 0,
                     active: Vec::new(),
                 });
+                // The runtime outlives edits to the key: keep the order and position, but take
+                // the current settings (volume, loudness...) and start over if the files changed.
+                let changed = {
+                    let mut old: Vec<&PathBuf> = rt.items.iter().map(|i| &i.file).collect();
+                    let mut new: Vec<&PathBuf> = items.iter().map(|i| &i.file).collect();
+                    old.sort();
+                    new.sort();
+                    old != new
+                };
+                if changed {
+                    rt.items = items;
+                    rt.next = 0;
+                } else {
+                    for item in rt.items.iter_mut() {
+                        item.params = params;
+                        item.target = target;
+                    }
+                }
+                rt.looped = pl.looped;
+                rt.shuffle = pl.shuffle;
                 rt.next.min(rt.items.len().saturating_sub(1))
             };
             self.release_active(key);
@@ -765,10 +791,15 @@ fn pump_loop(inner: Arc<Inner>) {
     let mut progress: HashMap<(u16, u32), (f64, f64)> = HashMap::new();
     let mut playing: HashSet<(u16, u32)> = HashSet::new();
     let mut last = Instant::now();
+    let mut ticks = 0u32;
     loop {
         std::thread::sleep(Duration::from_millis(15));
         if last_check.elapsed() >= Duration::from_secs(1) {
             last_check = Instant::now();
+            ticks = ticks.wrapping_add(1);
+            if ticks % 3 == 0 {
+                crate::commands::revive_missing(&inner.app);
+            }
             if svc.needs_reconnect() {
                 let (device, buffer) = inner.want.lock().map(|w| w.clone()).unwrap_or((None, 256));
                 if svc.rebuild(device, buffer) {

@@ -207,14 +207,17 @@ impl Default for KeySlot {
     }
 }
 
+/// Gain that brings a file measured at `lufs` to the target, capped at +12 dB.
+pub fn loudness_gain(loudness_target: f64, lufs: f64) -> f32 {
+    let max = 10f64.powf(12.0 / 20.0);
+    10f64.powf((loudness_target - lufs) / 20.0).min(max) as f32
+}
+
 impl KeySlot {
     pub fn to_params(&self, loudness_target: f64) -> KeyParams {
         let mut gain = self.volume;
         if let (Some(lufs), true) = (self.lufs, self.loudness_auto) {
-            let db = loudness_target - lufs;
-            let max = 10f64.powf(12.0 / 20.0);
-            let g = 10f64.powf(db / 20.0).min(max);
-            gain *= g as f32;
+            gain *= loudness_gain(loudness_target, lufs);
         }
         KeyParams {
             gain,

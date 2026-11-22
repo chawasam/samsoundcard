@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { call } from '../lib/api'
-import { t } from '../lib/i18n'
+import { bankName, t } from '../lib/i18n'
 import { hex } from '../lib/layout'
 import { PLAY_MODES, playMode } from '../lib/playMode'
 
@@ -97,7 +97,7 @@ export default function KeyMenu({ x, y, state, keyId, selected, onAssign, onClos
                 index === bank ? null : (
                   <button key={index} type="button" className={row} onClick={() => copyTo(index)}>
                     <span className="w-4 text-center">⧉</span>
-                    <span className="flex-1 truncate">{b.name}</span>
+                    <span className="flex-1 truncate">{bankName(b.name)}</span>
                   </button>
                 ),
               )}
