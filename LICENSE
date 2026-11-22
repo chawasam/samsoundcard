@@ -1,0 +1,94 @@
+SamSoundCard Free License 1.0
+Copyright (c) 2026 chawasam (TikTok @samsoundcard)
+https://github.com/chawasam/samsoundcard
+
+====================================================================
+ENGLISH
+====================================================================
+
+"The Software" means SamSoundCard: its source code, compiled programs and installers, and any
+modified version of them.
+
+1. WHAT YOU MAY DO
+   You may, free of charge:
+   a. use the Software for any purpose, including commercial activities such as live streams,
+      events, paid gigs and businesses (earning money WITH the Software is allowed);
+   b. copy it, study it and modify it;
+   c. give copies of the original or of a modified version to others, under the conditions below.
+
+2. NO SELLING
+   You may not sell, rent or sublicense the Software, or charge any fee for it, for access to it or
+   for a modified version of it. This includes putting it behind a paywall, a paid membership or
+   a paid download, or bundling it as part of a paid product. Every copy you pass on must be free.
+
+3. CREDIT, EVERY TIME
+   Each time you redistribute the Software (installer, source code, re-upload, mirror, original or
+   modified), you must:
+   a. show this credit clearly in the place where people get it (download page, post, video
+      description, README):
+         SamSoundCard by chawasam — https://github.com/chawasam/samsoundcard · TikTok @samsoundcard
+   b. include this LICENSE file unchanged; and
+   c. keep the credit and links that are shown inside the program.
+
+4. MODIFIED VERSIONS
+   A modified version must state clearly that it is modified and by whom, must not present itself
+   as the original or official SamSoundCard, and must be distributed under this same license.
+
+5. NO WARRANTY
+   The Software is provided "as is", without warranty of any kind. The author is not liable for any
+   claim, damage or other liability arising from the Software or its use.
+
+6. THIRD-PARTY COMPONENTS
+   The Software uses open-source libraries (listed in Cargo.lock and the package.json /
+   package-lock.json files). Each keeps its own license; this license does not change them.
+
+7. LANGUAGE
+   This license is given in English and Thai with the same intent. If the two texts differ, the
+   English text prevails.
+
+Permission beyond this license (for example, to sell the Software) requires written permission
+from the author.
+
+====================================================================
+ภาษาไทย
+====================================================================
+
+"ซอฟต์แวร์" หมายถึง SamSoundCard ได้แก่ ซอร์สโค้ด โปรแกรมที่คอมไพล์แล้ว ไฟล์ติดตั้ง
+และฉบับที่ถูกแก้ไขทุกฉบับ
+
+1. สิ่งที่ทำได้
+   ทำได้ฟรีโดยไม่ต้องขออนุญาต:
+   ก. ใช้ซอฟต์แวร์เพื่อจุดประสงค์ใดก็ได้ รวมถึงงานที่มีรายได้ เช่น ไลฟ์สด อีเวนต์ งานจ้าง
+      ร้านค้าและธุรกิจ (หารายได้ "ด้วย" โปรแกรมนี้ได้)
+   ข. คัดลอก ศึกษา และแก้ไขซอฟต์แวร์
+   ค. แจกต่อทั้งฉบับต้นฉบับและฉบับที่แก้ไข ตามเงื่อนไขด้านล่าง
+
+2. ห้ามขาย
+   ห้ามขาย ให้เช่า หรือให้สิทธิ์ช่วงซอฟต์แวร์ และห้ามเก็บค่าใช้จ่ายใดๆ สำหรับตัวซอฟต์แวร์
+   การเข้าถึงซอฟต์แวร์ หรือฉบับที่แก้ไข รวมถึงการนำไปไว้หลังระบบจ่ายเงิน สมาชิกแบบเสียเงิน
+   ลิงก์ดาวน์โหลดแบบเสียเงิน หรือรวมเป็นส่วนหนึ่งของสินค้าที่ขาย ทุกสำเนาที่ส่งต่อต้องฟรี
+
+3. ให้เครดิตทุกครั้ง
+   ทุกครั้งที่แจกต่อ (ไฟล์ติดตั้ง ซอร์สโค้ด อัปโหลดซ้ำ มิเรอร์ ทั้งต้นฉบับและฉบับแก้ไข) ต้อง:
+   ก. แสดงเครดิตนี้ให้เห็นชัดในที่ที่คนดาวน์โหลด (หน้าดาวน์โหลด โพสต์ คำอธิบายวิดีโอ README):
+         SamSoundCard by chawasam — https://github.com/chawasam/samsoundcard · TikTok @samsoundcard
+   ข. แนบไฟล์ LICENSE นี้ไปด้วยโดยไม่แก้ไข
+   ค. คงเครดิตและลิงก์ที่แสดงอยู่ในตัวโปรแกรมไว้
+
+4. ฉบับที่แก้ไข
+   ฉบับที่แก้ไขต้องระบุชัดเจนว่าเป็นฉบับแก้ไขและใครเป็นผู้แก้ ห้ามแสดงตัวว่าเป็น SamSoundCard
+   ต้นฉบับหรือฉบับทางการ และต้องแจกภายใต้สัญญาอนุญาตฉบับนี้เหมือนเดิม
+
+5. ไม่มีการรับประกัน
+   ซอฟต์แวร์ให้ใช้ "ตามสภาพ" ไม่มีการรับประกันใดๆ ผู้พัฒนาไม่รับผิดชอบต่อความเสียหายหรือ
+   ข้อเรียกร้องใดๆ ที่เกิดจากซอฟต์แวร์หรือการใช้งานซอฟต์แวร์
+
+6. ส่วนประกอบของบุคคลอื่น
+   ซอฟต์แวร์ใช้ไลบรารีโอเพนซอร์ส (รายชื่ออยู่ใน Cargo.lock และไฟล์ package.json /
+   package-lock.json) แต่ละตัวใช้สัญญาอนุญาตของตัวเอง สัญญาฉบับนี้ไม่เปลี่ยนแปลงสิทธิ์ของไลบรารีเหล่านั้น
+
+7. ภาษา
+   สัญญาฉบับนี้มีทั้งภาษาอังกฤษและภาษาไทยโดยมีเจตนาเดียวกัน หากข้อความสองภาษาขัดกัน
+   ให้ถือข้อความภาษาอังกฤษเป็นหลัก
+
+การใช้งานนอกเหนือจากที่สัญญานี้อนุญาต (เช่น ต้องการขายซอฟต์แวร์) ต้องได้รับอนุญาตเป็นลายลักษณ์อักษรจากผู้พัฒนา

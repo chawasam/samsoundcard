@@ -1,0 +1,315 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod audio;
+mod commands;
+mod elevation;
+mod keyhook;
+mod midi;
+mod model;
+mod recorder;
+mod soundplant;
+mod store;
+mod undo;
+
+use commands::AppCore;
+use keyhook::{Combo, HookEvent};
+use model::Keymap;
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Manager, WindowEvent};
+
+fn read_keymap(path: &Path, prefs: &mut model::Prefs) -> Result<(Keymap, Vec<String>), String> {
+    let mut keymap = store::load_keymap(path)?;
+    let dir = path.parent().unwrap_or_else(|| Path::new(".")).to_path_buf();
+    let last = prefs
+        .recent_files
+        .first()
+        .and_then(|p| Path::new(p).parent().map(|d| d.to_path_buf()))
+        .unwrap_or_else(|| dir.clone());
+    let missing = store::resolve_missing(&mut keymap, &dir, &last);
+    store::push_recent(prefs, &path.to_string_lossy());
+    Ok((keymap, missing))
+}
+
+fn setup(app: &mut tauri::App) -> Result<(), String> {
+    let handle = app.handle().clone();
+    let config_dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
+    let mut prefs = store::load_prefs(&config_dir);
+    let audio = audio::AudioService::new(handle.clone(), prefs.output_device.clone(), prefs.buffer_frames);
+    let shared = Arc::new(midi::MidiShared::new());
+
+    // A window opened with "File > New window" starts empty: it exists to play a second set
+    // to a different output, not to mirror the first window's keys.
+    let extra = is_extra_window();
+    if extra {
+        prefs.background_input = false;
+    }
+    let arg = std::env::args().nth(1).filter(|a| a.ends_with(".sscmap"));
+    let recent = prefs
+        .recent_files
+        .first()
+        .cloned()
+        .filter(|p| !extra && Path::new(p).exists());
+    let mut keymap = Keymap::default();
+    let mut path = None;
+    let mut missing = Vec::new();
+    if let Some(file) = arg.or(recent) {
+        if let Ok((map, miss)) = read_keymap(Path::new(&file), &mut prefs) {
+            keymap = map;
+            path = Some(store::plain(Path::new(&file)));
+            missing = miss;
+        }
+    }
+    let enabled = prefs.background_input;
+    let combo = prefs.background_combo.clone();
+    let thai = prefs.language == "th";
+    let core = AppCore {
+        keymap,
+        path,
+        dirty: false,
+        prefs,
+        undo: undo::UndoStack::new(),
+        audio,
+        config_dir,
+        midi: shared.clone(),
+        input: None,
+        missing,
+        layout: commands::current_layout(),
+    };
+    app.manage(Mutex::new(core));
+    {
+        let state = app.state::<Mutex<AppCore>>();
+        if let Ok(core) = state.lock() {
+            let (map, target) = (core.keymap.clone(), core.prefs.loudness_target);
+            core.audio.sync_bank(&map, target);
+            let _ = handle.emit("state", core.snapshot());
+        };
+    }
+
+    let show_label = if thai { "แสดงหน้าต่าง" } else { "Show window" };
+    let stop_label = if thai { "หยุดเสียงทั้งหมด" } else { "Stop all sounds" };
+    let quit_label = if thai { "ออก" } else { "Quit" };
+    let show_item = MenuItem::with_id(app, "show", show_label, true, None::<&str>)
+        .map_err(|e| e.to_string())?;
+    let stop_item = MenuItem::with_id(app, "stop", stop_label, true, None::<&str>)
+        .map_err(|e| e.to_string())?;
+    let quit_item = MenuItem::with_id(app, "quit", quit_label, true, None::<&str>)
+        .map_err(|e| e.to_string())?;
+    let menu = Menu::with_items(app, &[&show_item, &stop_item, &quit_item])
+        .map_err(|e| e.to_string())?;
+    let mut tray = TrayIconBuilder::new()
+        .menu(&menu)
+        .tooltip("SamSoundCard");
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    let _tray = tray
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            "show" => {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.show();
+                    let _ = window.unminimize();
+                    let _ = window.set_focus();
+                }
+            }
+            "stop" => {
+                if let Some(state) = app.try_state::<Mutex<AppCore>>() {
+                    if let Ok(core) = state.lock() {
+                        core.audio.send(engine::Cmd::StopAll { fade: false });
+                    }
+                }
+            }
+            "quit" => {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.show();
+                    let _ = window.close();
+                }
+            }
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                let app = tray.app_handle();
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.show();
+                    let _ = window.unminimize();
+                    let _ = window.set_focus();
+                }
+            }
+        })
+        .build(app)
+        .map_err(|e| e.to_string())?;
+
+    midi::start(handle.clone(), shared);
+    let hook_app = handle.clone();
+    if keyhook::init(move |ev| on_hook(&hook_app, ev)).is_ok() {
+        keyhook::set(enabled, Combo::parse(combo.as_deref()));
+    } else {
+        // Security software can block low-level hooks. Keep the app usable, background keys off.
+        let state = app.state::<Mutex<AppCore>>();
+        if let Ok(mut core) = state.lock() {
+            core.prefs.background_input = false;
+            let _ = handle.emit("state", core.snapshot());
+        };
+        let _ = handle.emit("toast", serde_json::json!({ "level": "error", "key": "toast.hookFailed" }));
+    }
+    elevation::start_watch(handle.clone());
+    Ok(())
+}
+
+fn on_hook(app: &AppHandle, ev: HookEvent) {
+    let state = match app.try_state::<Mutex<AppCore>>() {
+        Some(s) => s,
+        None => return,
+    };
+    let mut core = match state.lock() {
+        Ok(c) => c,
+        Err(_) => return,
+    };
+    match ev {
+        HookEvent::Key { key, down, shift } => {
+            let target = core.prefs.loudness_target;
+            core.audio.handle_key(&core.keymap, target, key, down, shift);
+            let _ = app.emit(if down { "key-down" } else { "key-up" }, serde_json::json!({ "key": key }));
+        }
+        HookEvent::Panic => {
+            core.audio.send(engine::Cmd::Panic);
+            core.prefs.background_input = false;
+            let _ = store::save_prefs(&core.config_dir, &core.prefs);
+            keyhook::set(false, Combo::parse(core.prefs.background_combo.as_deref()));
+            let _ = app.emit("state", core.snapshot());
+            let _ = app.emit("toast", serde_json::json!({ "level": "warn", "key": "toast.panicHookOff" }));
+        }
+        HookEvent::BankPrev | HookEvent::BankNext => {
+            let n = core.keymap.banks.len();
+            if n == 0 {
+                return;
+            }
+            let cur = core.keymap.active_bank;
+            core.keymap.active_bank = if matches!(ev, HookEvent::BankPrev) {
+                (cur + n - 1) % n
+            } else {
+                (cur + 1) % n
+            };
+            let (map, target) = (core.keymap.clone(), core.prefs.loudness_target);
+            core.audio.sync_bank(&map, target);
+            let _ = app.emit("state", core.snapshot());
+        }
+    }
+}
+
+fn open_second(app: &AppHandle, file: &str) {
+    let state = match app.try_state::<Mutex<AppCore>>() {
+        Some(s) => s,
+        None => return,
+    };
+    if let Ok(mut core) = state.lock() {
+        if let Ok(map) = store::load_keymap(Path::new(file)) {
+            core.undo.clear();
+            core.keymap = map;
+            core.path = Some(store::plain(Path::new(file)));
+            core.dirty = false;
+            let (m, target) = (core.keymap.clone(), core.prefs.loudness_target);
+            core.audio.sync_bank(&m, target);
+            let _ = app.emit("state", core.snapshot());
+        }
+    };
+}
+
+pub(crate) fn is_extra_window() -> bool {
+    std::env::args().any(|a| a == "--new-window")
+}
+
+fn main() {
+    // A relaunch-as-admin waits for the old instance to quit before the single-instance guard.
+    elevation::wait_for_parent();
+    // Launching the app again (shortcut, file double-click) focuses the main window, so a
+    // stray double-click never gives two windows that both answer the same keys. Extra windows
+    // are opened on purpose from File > New window and skip the single-instance guard.
+    let mut builder = tauri::Builder::default();
+    if !is_extra_window() {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            if let Some(file) = argv.iter().skip(1).find(|a| a.ends_with(".sscmap")) {
+                open_second(app, file);
+            }
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+        }));
+    }
+    builder
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .on_window_event(|window, event| {
+            if let WindowEvent::Resized(_) = event {
+                if matches!(window.is_minimized(), Ok(true)) {
+                    let minimize = window
+                        .app_handle()
+                        .try_state::<Mutex<AppCore>>()
+                        .and_then(|state| state.lock().ok().map(|core| core.prefs.minimize_to_tray))
+                        .unwrap_or(false);
+                    if minimize {
+                        let _ = window.hide();
+                    }
+                }
+            }
+        })
+        .setup(|app| {
+            setup(app).map_err(|e| -> Box<dyn std::error::Error> { Box::new(std::io::Error::other(e)) })?;
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::get_state,
+            commands::new_keymap,
+            commands::open_keymap,
+            commands::save_keymap,
+            commands::save_with_sounds,
+            commands::import_soundplant,
+            commands::assign_files,
+            commands::update_key,
+            commands::clear_key,
+            commands::move_key,
+            commands::set_global,
+            commands::add_bank,
+            commands::rename_bank,
+            commands::remove_bank,
+            commands::reset_bank,
+            commands::open_new_window,
+            commands::set_active_bank,
+            commands::press_key,
+            commands::release_key,
+            commands::stop_all,
+            commands::stop_normal,
+            commands::stop_voice,
+            commands::panic,
+            commands::reset_limit_one_play,
+            commands::undo,
+            commands::redo,
+            commands::get_peaks,
+            commands::list_output_devices,
+            commands::list_input_devices,
+            commands::is_elevated,
+            commands::relaunch_as_admin,
+            commands::set_prefs,
+            commands::start_input_recording,
+            commands::stop_input_recording,
+            commands::toggle_output_recording,
+            commands::midi_list_inputs,
+            commands::midi_learn_note,
+            commands::midi_learn_cc,
+            commands::open_in_editor,
+            commands::reload_sound,
+            commands::export_selection_wav,
+            commands::reveal_in_explorer
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running SamSoundCard");
+}

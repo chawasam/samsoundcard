@@ -1,0 +1,415 @@
+// model.rs — persistent state types (keymap, prefs, app state).
+
+use engine::{Keymode, KeyParams, Priority};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Keymap {
+    pub version: u32,
+    pub global: Global,
+    pub banks: Vec<Bank>,
+    pub active_bank: usize,
+}
+
+impl Default for Keymap {
+    fn default() -> Self {
+        Self {
+            version: 1,
+            global: Global::default(),
+            banks: vec![Bank::new("Bank 1")],
+            active_bank: 0,
+        }
+    }
+}
+
+impl Keymap {
+    pub fn bank(&self, idx: usize) -> Option<&Bank> {
+        self.banks.get(idx)
+    }
+
+    pub fn bank_mut(&mut self, idx: usize) -> Option<&mut Bank> {
+        self.banks.get_mut(idx)
+    }
+
+    pub fn slot(&self, bank: usize, key: u16) -> Option<&KeySlot> {
+        self.banks
+            .get(bank)
+            .and_then(|b| b.keys.get(&key_name(key)))
+    }
+
+    pub fn slot_mut(&mut self, bank: usize, key: u16) -> Option<&mut KeySlot> {
+        self.banks
+            .get_mut(bank)
+            .and_then(|b| b.keys.get_mut(&key_name(key)))
+    }
+
+    pub fn clamp_active(&mut self) {
+        if self.banks.is_empty() {
+            self.banks.push(Bank::new("Bank 1"));
+        }
+        if self.active_bank >= self.banks.len() {
+            self.active_bank = self.banks.len() - 1;
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Global {
+    pub master_volume: f32,
+    pub limiter: Limiter,
+    #[serde(rename = "midiCC")]
+    pub midi_cc: Vec<MidiCcRule>,
+}
+
+impl Default for Global {
+    fn default() -> Self {
+        Self {
+            master_volume: 1.0,
+            limiter: Limiter::default(),
+            midi_cc: Vec::new(),
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Limiter {
+    pub on: bool,
+    pub threshold_db: f32,
+    pub ratio: f32,
+    pub attack: f32,
+    pub release: f32,
+    pub knee_db: f32,
+    pub makeup: f32,
+}
+
+impl Default for Limiter {
+    fn default() -> Self {
+        Self {
+            on: false,
+            threshold_db: -1.0,
+            ratio: 4.0,
+            attack: 0.003,
+            release: 0.1,
+            knee_db: 0.0,
+            makeup: 1.0,
+        }
+    }
+}
+
+impl Limiter {
+    pub fn to_engine(&self) -> engine::LimiterParams {
+        engine::LimiterParams {
+            on: self.on,
+            threshold_db: self.threshold_db,
+            ratio: self.ratio,
+            attack: self.attack,
+            release: self.release,
+            knee_db: self.knee_db,
+            // makeup is a linear gain; old keymaps saved 0.0, which meant "none", not silence.
+            makeup: if self.makeup > 0.0 { self.makeup } else { 1.0 },
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Bank {
+    pub name: String,
+    pub keys: BTreeMap<String, KeySlot>,
+}
+
+impl Bank {
+    pub fn new(name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            keys: BTreeMap::new(),
+        }
+    }
+}
+
+impl Default for Bank {
+    fn default() -> Self {
+        Self::new("Bank")
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(default, rename_all = "camelCase")]
+pub struct KeySlot {
+    pub file: Option<String>,
+    pub volume: f32,
+    pub pan: f32,
+    pub speed: f32,
+    pub start: f64,
+    pub end: Option<f64>,
+    pub fade_in: f32,
+    pub fade_out: f32,
+    pub fade_out_to_end: bool,
+    #[serde(rename = "loop", alias = "looped")]
+    pub looped: bool,
+    pub keymode: Keymode,
+    pub shift_keymode: Keymode,
+    pub priority: Priority,
+    pub choke_group: Option<u32>,
+    pub duck_percent: f32,
+    pub limit_one_play: bool,
+    pub rand_pitch: f32,
+    pub rand_gain_db: f32,
+    #[serde(default)]
+    pub lowpass_hz: f32,
+    #[serde(default)]
+    pub highpass_hz: f32,
+    pub midi: Option<MidiNote>,
+    pub playlist: Option<Playlist>,
+    pub color: Option<String>,
+    pub label: Option<String>,
+    pub duration: Option<f64>,
+    pub lufs: Option<f64>,
+    /// Normalise to the loudness target (on by default; off keeps the file's own level).
+    pub loudness_auto: bool,
+}
+
+impl Default for KeySlot {
+    fn default() -> Self {
+        Self {
+            file: None,
+            volume: 1.0,
+            pan: 0.0,
+            speed: 0.0,
+            start: 0.0,
+            end: None,
+            fade_in: 0.0,
+            fade_out: 0.0,
+            fade_out_to_end: false,
+            looped: false,
+            keymode: Keymode::Sustain,
+            shift_keymode: Keymode::Kill,
+            priority: Priority::Normal,
+            choke_group: None,
+            duck_percent: 0.0,
+            limit_one_play: false,
+            rand_pitch: 0.0,
+            rand_gain_db: 0.0,
+            lowpass_hz: 0.0,
+            highpass_hz: 0.0,
+            midi: None,
+            playlist: None,
+            color: None,
+            label: None,
+            duration: None,
+            lufs: None,
+            loudness_auto: true,
+        }
+    }
+}
+
+impl KeySlot {
+    pub fn to_params(&self, loudness_target: f64) -> KeyParams {
+        let mut gain = self.volume;
+        if let (Some(lufs), true) = (self.lufs, self.loudness_auto) {
+            let db = loudness_target - lufs;
+            let max = 10f64.powf(12.0 / 20.0);
+            let g = 10f64.powf(db / 20.0).min(max);
+            gain *= g as f32;
+        }
+        KeyParams {
+            gain,
+            pan: self.pan,
+            speed: self.speed,
+            start: self.start,
+            end: self.end,
+            fade_in: self.fade_in,
+            fade_out: self.fade_out,
+            fade_out_to_end: self.fade_out_to_end,
+            looped: self.looped,
+            keymode: self.keymode,
+            shift_keymode: self.shift_keymode,
+            priority: self.priority,
+            choke_group: self.choke_group,
+            duck_percent: self.duck_percent,
+            limit_one_play: self.limit_one_play,
+            rand_pitch: self.rand_pitch,
+            rand_gain_db: self.rand_gain_db,
+            lowpass_hz: self.lowpass_hz,
+            highpass_hz: self.highpass_hz,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub struct MidiNote {
+    pub device: Option<String>,
+    pub channel: u8,
+    pub note: u8,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub struct MidiCcRule {
+    pub device: Option<String>,
+    pub channel: u8,
+    pub cc: u8,
+    pub param: String,
+    pub mode: String,
+    pub step: f32,
+    pub keys: Vec<u16>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Playlist {
+    pub name: String,
+    pub mode: String,
+    #[serde(rename = "loop", alias = "looped")]
+    pub looped: bool,
+    pub shuffle: bool,
+    pub items: Vec<PlaylistItem>,
+}
+
+impl Default for Playlist {
+    fn default() -> Self {
+        Self {
+            name: String::new(),
+            mode: "sequential".into(),
+            looped: false,
+            shuffle: false,
+            items: Vec::new(),
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub struct PlaylistItem {
+    pub file: String,
+    pub label: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Collapsed {
+    pub nav: bool,
+    pub numpad: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Prefs {
+    pub language: String,
+    pub theme: String,
+    pub output_device: Option<String>,
+    pub buffer_frames: u32,
+    pub fade_curve: String,
+    pub duck_ramp: f32,
+    pub loudness_target: f64,
+    pub background_input: bool,
+    pub background_combo: Option<String>,
+    pub minimize_to_tray: bool,
+    pub space_pause: bool,
+    pub view: String,
+    pub key_size: f32,
+    pub collapsed: Collapsed,
+    pub recent_files: Vec<String>,
+    pub keep_awake: bool,
+    pub midi_note_channel: u8,
+    pub midi_cc_channel: u8,
+    pub accent: String,
+    /// Text size multiplier (1.2 = Windows' own 14px body text).
+    pub text_scale: f32,
+}
+
+impl Default for Prefs {
+    fn default() -> Self {
+        Self {
+            language: "auto".into(),
+            theme: "dark".into(),
+            output_device: None,
+            buffer_frames: 256,
+            fade_curve: "linear".into(),
+            duck_ramp: 0.15,
+            loudness_target: -16.0,
+            background_input: false,
+            background_combo: None,
+            minimize_to_tray: false,
+            space_pause: false,
+            view: "keyboard".into(),
+            key_size: 1.0,
+            collapsed: Collapsed::default(),
+            recent_files: Vec::new(),
+            keep_awake: true,
+            midi_note_channel: 0,
+            midi_cc_channel: 0,
+            accent: "violet".into(),
+            text_scale: 1.2,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub struct RecordingState {
+    pub input: bool,
+    pub output: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(default, rename_all = "camelCase")]
+pub struct AppState {
+    pub keymap: Keymap,
+    pub path: Option<String>,
+    pub dirty: bool,
+    pub prefs: Prefs,
+    pub can_undo: bool,
+    pub can_redo: bool,
+    pub missing: Vec<String>,
+    pub recording: RecordingState,
+    pub layout: String,
+}
+
+impl Default for AppState {
+    fn default() -> Self {
+        Self {
+            keymap: Keymap::default(),
+            path: None,
+            dirty: false,
+            prefs: Prefs::default(),
+            can_undo: false,
+            can_redo: false,
+            missing: Vec::new(),
+            recording: RecordingState::default(),
+            layout: "us".into(),
+        }
+    }
+}
+
+pub fn parse_key(s: &str) -> Option<u16> {
+    let s = s.trim();
+    let v = if let Some(hex) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
+        u32::from_str_radix(hex, 16).ok()?
+    } else {
+        s.parse::<u32>().ok()?
+    };
+    if v <= 0x1FF {
+        Some(v as u16)
+    } else {
+        None
+    }
+}
+
+pub fn key_name(key: u16) -> String {
+    format!("0x{:X}", key)
+}
+
+pub fn layout_order() -> Vec<u16> {
+    vec![
+        0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x10, 0x11,
+        0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x1B, 0x1E, 0x1F, 0x20, 0x21,
+        0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2B, 0x2C, 0x2D, 0x2E, 0x2F, 0x30, 0x31,
+        0x32, 0x33, 0x34, 0x35, 0x39,
+    ]
+}
