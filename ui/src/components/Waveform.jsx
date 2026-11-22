@@ -54,28 +54,42 @@ export default function Waveform({ bank, keyId, slot, playPos, playLen, title, a
       setPeaks(null)
       return undefined
     }
-    const cacheKey = bank + ':' + keyId + ':' + slot.file
+    // A just-dropped file is still decoding (duration null) and get_peaks would answer all
+    // zeros. Wait: the state event that sets duration re-runs this effect.
+    if (slot.duration == null) {
+      setPeaks([])
+      return undefined
+    }
+    const cacheKey = bank + ':' + keyId + ':' + slot.file + ':' + slot.duration
     const cached = cacheRef.current.get(cacheKey)
     if (cached) {
       setPeaks(cached)
       return undefined
     }
     let cancelled = false
-    call('get_peaks', { bank, key: keyId })
-      .then((result) => {
-        if (cancelled) return
-        if (Array.isArray(result) && result.length > 0) {
-          cacheRef.current.set(cacheKey, result)
-          setPeaks(result)
-        } else {
+    let retry = null
+    let tries = 0
+    const load = () =>
+      call('get_peaks', { bank, key: keyId })
+        .then((result) => {
+          if (cancelled) return
+          // All zeros = not decoded yet (e.g. a keymap just opened): never cache it, ask again.
+          const ready = Array.isArray(result) && result.some((p) => p[0] !== 0 || p[1] !== 0)
+          if (ready) {
+            cacheRef.current.set(cacheKey, result)
+            setPeaks(result)
+            return
+          }
           setPeaks([])
-        }
-      })
-      .catch(() => setPeaks([]))
+          if (++tries < 20) retry = setTimeout(load, 250)
+        })
+        .catch(() => setPeaks([]))
+    load()
     return () => {
       cancelled = true
+      if (retry) clearTimeout(retry)
     }
-  }, [bank, keyId, slot && slot.file])
+  }, [bank, keyId, slot && slot.file, slot && slot.duration])
 
   useEffect(() => {
     const canvas = canvasRef.current

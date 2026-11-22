@@ -149,13 +149,19 @@ impl Inner {
                 }
                 std::thread::sleep(std::time::Duration::from_millis(20));
             }
-            let result = engine::decode_file(&path, rate);
+            // Already decoded for another key (same file on two keys): reuse it, only the key's
+            // duration/lufs still need filling in.
+            let cached = cache.lock().ok().and_then(|c| c.get(&path).cloned());
+            let result = match cached {
+                Some(s) => Ok(s),
+                None => engine::decode_file(&path, rate).map(Arc::new),
+            };
             pending.fetch_sub(1, Ordering::SeqCst);
             if let Ok(mut d) = decoding.lock() {
                 d.remove(&job);
             }
             let sample = match result {
-                Ok(s) => Arc::new(s),
+                Ok(s) => s,
                 Err(e) => {
                     // A dropped file that cannot be decoded must say so, not sit silently on the key.
                     if let Ok(mut f) = failed.lock() {
@@ -417,7 +423,9 @@ impl AudioService {
                     .file
                     .as_ref()
                     .and_then(|f| self.inner.get_sample(Path::new(f)));
-                if let (true, Some(file)) = (sample.is_none(), &slot.file) {
+                // Also when cached but the key has no duration/lufs yet (same file dropped on a
+                // second key): without lufs auto-loudness would skip that key.
+                if let (true, Some(file)) = (sample.is_none() || slot.duration.is_none(), &slot.file) {
                     self.inner.request_decode(PathBuf::from(file), active, key);
                 }
                 if let Some(pl) = &slot.playlist {
