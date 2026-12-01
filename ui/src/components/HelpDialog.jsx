@@ -10,11 +10,10 @@ const MODES = [
 ]
 
 const SHORTCUTS = [
-  ['Esc', 'help.sc.esc'],
+  ['Esc / Backspace', 'help.sc.esc'],
   ['Ctrl+PgUp / Ctrl+PgDn', 'help.sc.bank'],
   ['Ctrl+Z / Ctrl+Y', 'help.sc.undoRedo'],
   ['Shift+key', 'help.sc.shift'],
-  ['F1', 'help.sc.help'],
   ['Ctrl+Win+Shift+Esc', 'help.sc.panic'],
   ['Double-click a key', 'help.sc.dblclick'],
   ['Drag a file onto a key', 'help.sc.drop'],

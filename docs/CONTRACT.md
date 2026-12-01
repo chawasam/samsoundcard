@@ -57,8 +57,8 @@ pub enum Cmd {
     SetParams { key: KeyId, params: KeyParams },     // live: affects playing voices of that key
     Press { key: KeyId, shift: bool },
     Release { key: KeyId },
-    StopAll { fade: bool },                          // Esc: every voice except Priority::Highest
-    StopNormal { fade: bool },                       // Backspace: voices whose level is Normal
+    StopAll { fade: bool },                          // Esc / Backspace: every voice except Priority::Highest
+    StopNormal { fade: bool },                       // `stop_normal` command (no key bound): voices whose level is Normal
     Panic,                                           // kill everything, no exceptions
     ResetLimitOnePlay,
     SetMaster { gain: f32 },
@@ -160,8 +160,9 @@ missing: Vec<String> /* files not found */, recording: { input: bool, output: bo
 - `key-down` / `key-up` → `{ key }` from the hook (for the glow; UI never handles keyboard triggers)
 - `toast` → `{ level: "info"|"warn"|"error", text }`
 
-## E. Keymap JSON (`.sscmap`) — see `src-tauri/src/model.rs`. Key names in JSON are hex scan codes as
-strings (`"0x1E"`). `KeySlot` field names are camelCase (serde `rename_all = "camelCase"`).
+## E. Keymap JSON (`.sscmap`) — see SPEC §3. Key names in JSON are hex scan codes as strings
+(`"0x1E"`, `"0x02"`, `"0x11C"`): uppercase, at least two hex digits, exactly as `key_name()` and
+the UI `hex()` spell them; older files with `"0x2"` are re-spelled on load. `KeySlot` field names are camelCase exactly as in SPEC §3.
 
 ## F. Prefs (`%APPDATA%\SamSoundCard\prefs.json`)
 `{ language: "auto"|"th"|"en", theme: "dark"|"light", outputDevice: null|string, bufferFrames: 256,

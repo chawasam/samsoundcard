@@ -75,6 +75,7 @@ pub fn load_keymap(path: &Path) -> Result<Keymap, String> {
         serde_json::from_str(&text).map_err(|e| format!("parse keymap: {e}"))?;
     let dir = path.parent().unwrap_or_else(|| Path::new("."));
     for bank in &mut map.banks {
+        crate::model::normalize_keys(bank);
         for slot in bank.keys.values_mut() {
             if let Some(file) = slot.file.clone() {
                 let full = abs(dir, &file).to_string_lossy().to_string();

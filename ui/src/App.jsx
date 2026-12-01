@@ -20,7 +20,7 @@ import Waveform from './components/Waveform'
 
 const CAPS = {}
 ALL_KEYS.forEach((entry) => {
-  CAPS[entry.id] = entry.label
+  CAPS[entry.id] = entry.b === 'numpad' && entry.label !== 'Num' ? 'Num ' + entry.label : entry.label
 })
 
 function baseName(path) {

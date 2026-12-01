@@ -42,7 +42,7 @@ Settings → Privacy & security → Windows Security → App & browser control �
 ### ใช้งานเบื้องต้น
 
 - **ใส่เสียง:** ลากไฟล์เสียงจาก Explorer มาวางบนปุ่ม หรือดับเบิลคลิกปุ่มว่าง
-- **เล่นเสียง:** กดปุ่มบนคีย์บอร์ด (หรือคลิกปุ่มบนจอ) · **Esc** = หยุดเสียงทั้งหมด
+- **เล่นเสียง:** กดปุ่มบนคีย์บอร์ด (หรือคลิกปุ่มบนจอ) · **Esc** หรือ **Backspace** = หยุดเสียงทั้งหมด
 - **ปรับแต่งปุ่ม:** คลิกปุ่ม แล้วปรับที่คอลัมน์ขวา · คลิกขวา = เมนูลัด
 - **กดตอนอยู่ในโปรแกรมอื่น (เช่น ระหว่างไลฟ์):** เปิด **รับคีย์เบื้องหลัง** ที่แถบด้านบน
   - ถ้าโปรแกรมไลฟ์ทำงานแบบ Administrator (เช่น TikTok LIVE Studio) Windows จะไม่ส่งคีย์มาให้ —
@@ -120,7 +120,7 @@ turning it off cannot be undone without resetting Windows (check Settings → Sy
 ### Quick start
 
 - **Add a sound:** drag audio files from Explorer onto a key, or double-click an empty key
-- **Play:** press the key (or click it) · **Esc** stops everything
+- **Play:** press the key (or click it) · **Esc** or **Backspace** stops everything
 - **Edit a key:** click it and use the right-hand panel · right-click for the quick menu
 - **Trigger while another app has focus (e.g. during a live):** turn on **Background keys** in the top bar
   - If your live app runs as Administrator (e.g. TikTok LIVE Studio), Windows withholds its keys —

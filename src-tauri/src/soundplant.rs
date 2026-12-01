@@ -1,6 +1,6 @@
 // soundplant.rs — import a Soundplant .keymap (JSON) into a new bank.
 
-use crate::model::{key_name, Bank, KeySlot};
+use crate::model::{key_name, Bank, KeySlot, STOP_KEYS};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::HashSet;
@@ -183,6 +183,9 @@ pub fn import(path: &Path) -> Result<Imported, String> {
                 }
         }
 
+        if STOP_KEYS.contains(&key) {
+            continue; // Esc / Backspace stop sounds here and cannot hold one
+        }
         bank.keys.insert(key_name(key), slot);
         report.keys += 1;
     }

@@ -404,15 +404,97 @@ pub fn parse_key(s: &str) -> Option<u16> {
     }
 }
 
+/// Must equal `hex()` in ui/src/lib/layout.js: the UI finds a key's slot by this exact string.
 pub fn key_name(key: u16) -> String {
-    format!("0x{:X}", key)
+    format!("0x{:02X}", key)
 }
 
-pub fn layout_order() -> Vec<u16> {
-    vec![
-        0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x10, 0x11,
-        0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x1B, 0x1E, 0x1F, 0x20, 0x21,
-        0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2B, 0x2C, 0x2D, 0x2E, 0x2F, 0x30, 0x31,
-        0x32, 0x33, 0x34, 0x35, 0x39,
-    ]
+/// Re-spell every key of a bank with `key_name` (older files wrote "0x2", the UI looks up "0x02")
+/// and drop sounds on the stop keys, which can never play and are not drawn.
+pub fn normalize_keys(bank: &mut Bank) {
+    let old = std::mem::take(&mut bank.keys);
+    for (name, slot) in old {
+        let key = parse_key(&name);
+        if key.is_some_and(|k| STOP_KEYS.contains(&k)) {
+            continue;
+        }
+        bank.keys.insert(key.map(key_name).unwrap_or(name), slot);
+    }
+}
+
+// Keys that can hold a sound, per block of the drawn keyboard, in the same order as `ALL_KEYS` in
+// ui/src/lib/layout.js (a test keeps the two in step). Esc and Backspace are stop keys.
+const MAIN: [u16; 62] = [
+    0x3B, 0x3C, 0x3D, 0x3E, 0x3F, 0x40, 0x41, 0x42, 0x43, 0x44, 0x57, 0x58, // F1-F12
+    0x29, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, // ` 1-0 - =
+    0x0F, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x1B, 0x2B,
+    0x1E, 0x1F, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x1C,
+    0x2C, 0x2D, 0x2E, 0x2F, 0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x39,
+];
+const NAV: [u16; 10] = [0x152, 0x147, 0x149, 0x153, 0x14F, 0x151, 0x148, 0x14B, 0x150, 0x14D];
+const NUMPAD: [u16; 17] = [
+    0x145, 0x135, 0x37, 0x4A, 0x47, 0x48, 0x49, 0x4E, 0x4B, 0x4C, 0x4D, 0x4F, 0x50, 0x51, 0x11C,
+    0x52, 0x53,
+];
+
+pub const STOP_KEYS: [u16; 2] = [0x01, 0x0E];
+
+#[cfg(test)]
+fn layout_order() -> Vec<u16> {
+    [&MAIN[..], &NAV[..], &NUMPAD[..]].concat()
+}
+
+/// The keys after `key` in its own block, starting with `key`. A multi-file drop fills only these,
+/// so it never spills into a block the user may have collapsed. Empty if `key` cannot hold a sound.
+pub fn block_from(key: u16) -> &'static [u16] {
+    for block in [&MAIN[..], &NAV[..], &NUMPAD[..]] {
+        if let Some(i) = block.iter().position(|k| *k == key) {
+            return &block[i..];
+        }
+    }
+    &[]
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use super::layout_order;
+
+    #[test]
+    fn key_name_is_padded_like_the_ui() {
+        assert_eq!(super::key_name(0x02), "0x02");
+        assert_eq!(super::key_name(0x3B), "0x3B");
+        assert_eq!(super::key_name(0x11C), "0x11C");
+    }
+
+    #[test]
+    fn old_unpadded_keys_are_migrated() {
+        let mut bank = super::Bank::new("b");
+        bank.keys.insert("0x2".into(), super::KeySlot::default());
+        bank.keys.insert("0xE".into(), super::KeySlot::default());
+        super::normalize_keys(&mut bank);
+        assert!(bank.keys.contains_key("0x02") && bank.keys.len() == 1);
+    }
+
+    #[test]
+    fn drops_stay_in_their_block() {
+        assert_eq!(super::block_from(0x39), &[0x39]); // Space is last of the main block
+        assert_eq!(super::block_from(0x150), &[0x150, 0x14D]);
+        assert!(super::block_from(0x0E).is_empty());
+    }
+
+    #[test]
+    fn order_matches_ui_layout() {
+        let js = include_str!("../../ui/src/lib/layout.js");
+        let mut ui = Vec::new();
+        for line in js.lines() {
+            let mut rest = line;
+            while let Some(i) = rest.find("k(0x") {
+                let tail = &rest[i + 4..];
+                let end = tail.find(',').unwrap();
+                ui.push(u16::from_str_radix(&tail[..end], 16).unwrap());
+                rest = &tail[end..];
+            }
+        }
+        assert_eq!(ui, layout_order());
+    }
 }

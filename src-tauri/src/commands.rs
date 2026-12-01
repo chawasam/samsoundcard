@@ -3,7 +3,7 @@
 use crate::audio::AudioService;
 use crate::midi::MidiShared;
 use crate::model::{
-    key_name, layout_order, AppState, Bank, KeySlot, Keymap, Prefs, RecordingState,
+    block_from, key_name, AppState, Bank, KeySlot, Keymap, Prefs, RecordingState,
 };
 use crate::recorder::{self, InputRecorder};
 use crate::store;
@@ -181,10 +181,18 @@ pub fn assign_files(app: AppHandle, state: State<'_, Mutex<AppCore>>, bank: usiz
     }
     let snap = core.keymap.clone();
     core.undo.push(snap);
-    let order = layout_order();
-    let start = order.iter().position(|k| *k == key).unwrap_or(0);
-    for (i, path) in paths.iter().enumerate() {
-        let k = order.get(start + i).copied().unwrap_or(key);
+    // Files fill keys in layout order from the dropped key, within its block of the keyboard.
+    let targets = block_from(key);
+    if targets.is_empty() {
+        return Err("this key cannot hold a sound".into());
+    }
+    if paths.len() > targets.len() {
+        let _ = app.emit(
+            "toast",
+            serde_json::json!({ "level": "warn", "key": "toast.filesSkipped", "vars": { "n": paths.len() - targets.len() } }),
+        );
+    }
+    for (path, k) in paths.iter().zip(targets.iter().copied()) {
         let slot = core
             .keymap
             .bank_mut(bank)

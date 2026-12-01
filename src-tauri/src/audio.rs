@@ -465,13 +465,10 @@ impl AudioService {
     }
 
     pub fn handle_key(&self, keymap: &Keymap, target: f64, key: u16, down: bool, shift: bool) {
-        if down && key == 0x01 {
+        // Esc and Backspace both stop everything.
+        if down && (key == 0x01 || key == 0x0E) {
             self.inner.send(Cmd::StopAll { fade: shift });
             self.stop_all_playlists();
-            return;
-        }
-        if down && key == 0x0E {
-            self.inner.send(Cmd::StopNormal { fade: shift });
             return;
         }
         let slot = match keymap.slot(keymap.active_bank, key) {

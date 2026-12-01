@@ -61,7 +61,7 @@ function TB({ children, title, onClick, disabled, active }) {
 
 const KEY_NAMES = {}
 ALL_KEYS.forEach((entry) => {
-  KEY_NAMES[entry.id] = entry.label
+  KEY_NAMES[entry.id] = entry.b === 'numpad' && entry.label !== 'Num' ? 'Num ' + entry.label : entry.label
 })
 
 function fmt(seconds) {
@@ -149,12 +149,6 @@ export default function Toolbar({ state, selected, onOpenPrefs, onOpenMidi }) {
         setAccentOpen(false)
         return
       }
-      // F1 is also a playable key: it opens help only while it has no sound.
-      if (event.key === 'F1' && !fileActions.current.f1Used()) {
-        event.preventDefault()
-        setHelpOpen(true)
-        return
-      }
       // The File menu shows these shortcuts, so they must work.
       if (event.ctrlKey && !event.altKey) {
         const key = event.key.toLowerCase()
@@ -234,14 +228,13 @@ export default function Toolbar({ state, selected, onOpenPrefs, onOpenMidi }) {
     call('set_prefs', { patch: { textScale: TEXT_SCALES[index] } })
   }
 
-  const f1Slot = keymap.banks[keymap.activeBank] && keymap.banks[keymap.activeBank].keys['3b']
 
   async function saveWithSounds() {
     const dir = await pickFolder()
     if (dir || !isTauri) call('save_with_sounds', { dir })
   }
 
-  fileActions.current = { openKeymap, saveAs, save, newKeymap, zoom, f1Used: () => !!f1Slot }
+  fileActions.current = { openKeymap, saveAs, save, newKeymap, zoom }
 
   async function importSoundplant() {
     const path = await pickSoundplant()
