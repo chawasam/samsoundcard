@@ -3,9 +3,32 @@ import { hex } from '../lib/layout'
 import { t } from '../lib/i18n'
 import { modeIcon, playMode } from '../lib/playMode'
 
-function baseName(path) {
+// A name that comes from the file: no extension, "_"/"-" as spaces, no "(1)" / "copy" tail.
+function fileLabel(path) {
   if (!path) return ''
-  return path.split(/[\\/]/).pop().replace(/\.[^.]+$/, '')
+  const name = path.split(/[\\/]/).pop().replace(/\.[^.]+$/, '')
+  const clean = name
+    .replace(/[_-]+/g, ' ')
+    .replace(/(\s*\(\d+\)|\s+(copy|สำเนา))+$/i, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return clean || name
+}
+
+const THAI_MARKS = /[ัิ-ฺ็-๎]/g // above/below marks take no width
+const THAI = /[฀-๿]/
+
+// Biggest font (px) at which the name fits the key, and how many lines it may use.
+function fitText(text, width, height) {
+  const plain = text.replace(THAI_MARKS, '')
+  // Thai wraps between words on its own; a Latin word must not be split, so it has to fit one line.
+  const longest = Math.max(0, ...plain.split(/\s+/).filter((word) => !THAI.test(word)).map((word) => word.length))
+  for (const size of [14, 13, 12, 11, 10, 9]) {
+    const lines = Math.max(1, Math.min(3, Math.floor(height / (size * 1.25))))
+    const perLine = Math.max(1, Math.floor(width / (size * 0.6)))
+    if (plain.length <= lines * perLine && longest <= perLine) return { size, lines }
+  }
+  return { size: 9, lines: Math.max(1, Math.min(3, Math.floor(height / 11.25))) }
 }
 
 function isLight(hexColor) {
@@ -43,8 +66,11 @@ export default function Key({
   const color = slot && slot.color ? slot.color : null
   const light = color ? isLight(color) : false
   const glow = color || 'rgb(var(--accent-400))'
-  const text = slot ? slot.label || baseName(slot.file) : ''
-  const big = unit >= 48 && (height || unit) >= 48
+  const text = slot ? slot.label || fileLabel(slot.file) : ''
+  const keyH = height || unit
+  const big = unit >= 48 && keyH >= 48
+  const tiny = unit < 40 || keyH < 40
+  const fit = fitText(text, unit * w - (big ? 12 : 8), keyH - (big ? 26 : 20))
   const mode = slot ? playMode(slot) : null
 
   const style = {
@@ -91,7 +117,7 @@ export default function Key({
     >
       <div className="pointer-events-none flex h-3.5 shrink-0 items-center justify-between gap-1 leading-none">
         <span className={clsx('font-bold', big ? 'text-[11px]' : 'text-[9px]', slot ? 'opacity-80' : '')}>{label}</span>
-        {slot && (
+        {slot && !tiny && (
           <span className={clsx('flex items-center gap-0.5 opacity-90', big ? 'text-[11px]' : 'text-[9px]')}>
             {slot.midi && <span title={t('key.midi')}>♪</span>}
             {slot.playlist && <span title={t('key.playlist')}>≡</span>}
@@ -103,20 +129,18 @@ export default function Key({
 
       {text && (
         <span
-          className={clsx(
-            'pointer-events-none mt-0.5 line-clamp-2 break-words font-semibold leading-tight',
-            big ? 'text-[13px]' : 'text-[10px]',
-          )}
+          className="pointer-events-none mt-0.5 overflow-hidden break-words font-semibold"
+          style={{ fontSize: fit.size, lineHeight: 1.25, display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: fit.lines }}
         >
           {text}
         </span>
       )}
 
-      {thai && unit >= 44 && (
+      {thai && unit >= 44 && !text && (
         <span className="pointer-events-none absolute bottom-1 right-1 text-[10px] leading-none opacity-70">{thai}</span>
       )}
 
-      {count > 0 && (
+      {count > 0 && !tiny && (
         <span className="pointer-events-none absolute bottom-1 left-1 min-w-[16px] rounded-full bg-red-500 px-1 text-center text-[10px] font-bold leading-4 text-white shadow">
           {count}
         </span>

@@ -1,4 +1,11 @@
 {
+  "about.title": "About SamSoundCard",
+  "about.version": "Version",
+  "about.desc": "Free keyboard sampler / soundboard for Windows",
+  "about.latest": "Latest version",
+  "compact.enter": "Keyboard only",
+  "compact.enterTip": "Hide the menus and panels so the keyboard fills the window (good for portrait screens)",
+  "compact.exit": "Show menus",
   "app.loading": "Loading…",
   "app.untitled": "Untitled",
   "app.unsaved": "Unsaved changes",

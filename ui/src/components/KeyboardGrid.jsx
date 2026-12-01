@@ -28,6 +28,9 @@ export default function KeyboardGrid({
   onDrop,
   onDragOver,
   onDragLeave,
+  compact,
+  compactBar,
+  onCompactSize,
 }) {
   const boxRef = useRef(null)
   const [area, setArea] = useState({ w: 0, h: 0 })
@@ -66,9 +69,34 @@ export default function KeyboardGrid({
   const headerH = 26
   const fitW = area.w > 0 ? (area.w - PAD * 2 - 4) / boardW : 48
   const fitH = area.h > 0 ? (area.h - headerH - PAD * 2 - 8) / BOARD_H : 48
-  // Never wider than the area: keySize only lowers the cap.
-  const unit = Math.max(26, Math.floor(Math.min(fitW, fitH, 96 * Math.min(1, keySize))))
+  // Never wider than the area: keySize only lowers the cap. In compact mode the window is the
+  // keyboard, so the keys simply follow the window size.
+  const unit = Math.max(26, Math.floor(Math.min(fitW, fitH, compact ? 200 : 96 * Math.min(1, keySize))))
   const gap = Math.max(3, Math.round(unit * 0.08))
+
+  const caseW = boardW * unit + PAD * 2
+  const caseH = BOARD_H * unit + PAD * 2
+
+  // Compact mode: fit the window to the keyboard when the mode starts (key size from the slider)
+  // and when a block opens or closes (key size kept). A window resize by the user only rescales.
+  // The unit of the previous render: when a block opens, this render already measures the old
+  // area against the new board width, so its own unit is too small to keep.
+  const prevUnit = useRef(unit)
+  const sizedOnce = useRef(false)
+  useEffect(() => {
+    if (!compact) {
+      sizedOnce.current = false
+      return
+    }
+    const base = sizedOnce.current ? prevUnit.current : Math.round(48 * keySize)
+    sizedOnce.current = true
+    // Inverse of fitW/fitH above, plus the p-2 container (16 px) and its 24 px height allowance.
+    onCompactSize(base * boardW + PAD * 2 + 4 + 16 + 1, base * BOARD_H + headerH + PAD * 2 + 8 + 24 + 1)
+  }, [compact, boardW]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Declared after the effect above, so it records this render's unit only once that has run.
+  useEffect(() => {
+    prevUnit.current = unit
+  })
 
   function toggle(name) {
     if (collapsed[name]) {
@@ -85,7 +113,7 @@ export default function KeyboardGrid({
 
   return (
     <div ref={boxRef} className="w-full pb-2">
-      <div className="mb-1.5 flex items-center justify-end gap-2" style={{ height: headerH }}>
+      <div className="mb-1.5 flex select-none items-center justify-end gap-2" style={{ height: headerH }}>
         {['nav', 'numpad'].map((name) => (
           <button
             key={name}
@@ -102,11 +130,12 @@ export default function KeyboardGrid({
             {t('block.' + name)}
           </button>
         ))}
+        {compact && compactBar}
       </div>
 
       <div
         className="kb-case relative mx-auto rounded-2xl"
-        style={{ width: boardW * unit + PAD * 2, height: BOARD_H * unit + PAD * 2, padding: PAD }}
+        style={{ width: caseW, height: caseH, padding: PAD }}
       >
         <div className="relative" style={{ width: boardW * unit, height: BOARD_H * unit }}>
           {KEYS.map((entry) => {

@@ -3,7 +3,8 @@ import clsx from 'clsx'
 import { buildReport, logLine } from './lib/diag'
 import { askUnsaved, call, relaunchAsAdmin, isTauri, on, onFileDrop, openUrl, pickFiles, pickSavePath, LINE_URL, TIKTOK_URL } from './lib/api'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { setLanguage, t } from './lib/i18n'
+import { LogicalSize } from '@tauri-apps/api/dpi'
+import { bankName, setLanguage, t } from './lib/i18n'
 import { ALL_KEYS, hex } from './lib/layout'
 import { isTextEntry, scanCode } from './lib/keys'
 import { applyTheme } from './lib/theme'
@@ -22,6 +23,36 @@ const CAPS = {}
 ALL_KEYS.forEach((entry) => {
   CAPS[entry.id] = entry.b === 'numpad' && entry.label !== 'Num' ? 'Num ' + entry.label : entry.label
 })
+
+// Compact mode shrinks the window to the keyboard drawing; the size before it is kept here so
+// "show menus" puts the window back (also after a restart in compact mode).
+const WINDOW_BEFORE_COMPACT = 'ssc.windowBeforeCompact'
+
+async function fitWindowToKeyboard(w, h) {
+  if (!isTauri) return
+  const win = getCurrentWindow()
+  if (!localStorage.getItem(WINDOW_BEFORE_COMPACT)) {
+    const size = (await win.innerSize()).toLogical(await win.scaleFactor())
+    const max = await win.isMaximized()
+    localStorage.setItem(WINDOW_BEFORE_COMPACT, JSON.stringify({ w: size.width, h: size.height, max }))
+  }
+  await win.unmaximize()
+  await win.setMinSize(new LogicalSize(240, 160))
+  // Never larger than the screen (portrait monitors): the keys then fit the smaller window.
+  const k = Math.min(1, (window.screen.availWidth * 0.95) / w, (window.screen.availHeight * 0.9) / h)
+  await win.setSize(new LogicalSize(Math.ceil(w * k), Math.ceil(h * k)))
+}
+
+async function restoreWindow() {
+  if (!isTauri) return
+  const win = getCurrentWindow()
+  const saved = JSON.parse(localStorage.getItem(WINDOW_BEFORE_COMPACT) || 'null')
+  localStorage.removeItem(WINDOW_BEFORE_COMPACT)
+  await win.setMinSize(new LogicalSize(900, 560)) // tauri.conf.json minWidth/minHeight
+  if (!saved || saved.max) return win.maximize()
+  await win.unmaximize() // the user may have maximized the keyboard-only window
+  await win.setSize(new LogicalSize(Math.max(900, saved.w), Math.max(560, saved.h)))
+}
 
 function baseName(path) {
   if (!path) return ''
@@ -400,6 +431,7 @@ export default function App() {
   const keymap = appState.keymap
   const bank = keymap.activeBank
   const prefs = appState.prefs
+  const compact = !!prefs.compact
 
   function handleSelect(event, id) {
     if (event.ctrlKey || event.metaKey) {
@@ -511,18 +543,22 @@ export default function App() {
 
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-zinc-100 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100">
-      <Toolbar
-        state={appState}
-        selected={selected}
-        onOpenPrefs={() => setPrefsOpen(true)}
-        onOpenMidi={() => setMidiOpen(true)}
-      />
-      <BankTabs state={appState} />
+      {!compact && (
+        <>
+          <Toolbar
+            state={appState}
+            selected={selected}
+            onOpenPrefs={() => setPrefsOpen(true)}
+            onOpenMidi={() => setMidiOpen(true)}
+          />
+          <BankTabs state={appState} />
+        </>
+      )}
 
       <div className="flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col">
-        <div className="min-h-0 flex-1 overflow-auto p-3">
-          {prefs.view === 'pad' ? (
+        <div className={clsx('min-h-0 flex-1 overflow-auto', compact ? 'p-2' : 'p-3')}>
+          {prefs.view === 'pad' && !compact ? (
             <PadGrid {...gridProps} />
           ) : (
             <KeyboardGrid
@@ -530,11 +566,41 @@ export default function App() {
               keySize={prefs.keySize || 1}
               collapsed={prefs.collapsed || { nav: false, numpad: false }}
               onToggleBlock={toggleBlock}
+              compact={compact}
+              onCompactSize={fitWindowToKeyboard}
+              compactBar={
+                <>
+                  <div className="order-first mr-auto flex min-w-0 gap-1 overflow-x-auto">
+                    {keymap.banks.map((b, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => call('set_active_bank', { idx })}
+                        className={clsx(
+                          'shrink-0 rounded-md border px-2 py-0.5 text-[11px] font-medium transition-colors duration-150',
+                          idx === bank
+                            ? 'border-violet-500 bg-violet-500 text-white'
+                            : 'border-zinc-300 text-zinc-600 hover:border-violet-400 hover:text-violet-600 dark:border-zinc-700 dark:text-zinc-300',
+                        )}
+                      >
+                        {bankName(b.name)}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => restoreWindow().finally(() => call('set_prefs', { patch: { compact: false } }))}
+                    className="rounded-md border border-zinc-300 px-2 py-0.5 text-[11px] font-medium text-zinc-600 transition-colors duration-150 hover:border-violet-400 hover:text-violet-600 dark:border-zinc-700 dark:text-zinc-300"
+                  >
+                    ⤢ {t('compact.exit')}
+                  </button>
+                </>
+              }
             />
           )}
         </div>
 
-      {trimSlot && (
+      {!compact && trimSlot && (
         <div className="shrink-0 border-t border-zinc-300/70 bg-white/70 px-3 py-2 dark:border-zinc-800 dark:bg-zinc-900/60">
           {trimOpen ? (
             <Waveform
@@ -567,16 +633,19 @@ export default function App() {
         </div>
       )}
 
-      <ChannelsMeter
-        voices={voiceList}
-        meter={meter}
-        collapsed={!channelsOpen}
-        onToggle={() => setChannelsOpen((value) => !value)}
-      />
+      {!compact && (
+        <ChannelsMeter
+          voices={voiceList}
+          meter={meter}
+          collapsed={!channelsOpen}
+          onToggle={() => setChannelsOpen((value) => !value)}
+        />
+      )}
         </div>
-        <KeyPanel state={appState} selected={selected} play={play} />
+        {!compact && <KeyPanel state={appState} selected={selected} play={play} />}
       </div>
 
+      {!compact && (
       <div className="flex shrink-0 items-center gap-3 border-t border-zinc-300/70 bg-zinc-200/70 px-3 py-1 text-[length:calc(11px*var(--ts))] text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
         <button type="button" onClick={() => openUrl(LINE_URL)} className="font-semibold text-[#06c755] hover:underline">
           LINE @samsoundcard
@@ -598,6 +667,7 @@ export default function App() {
           TikTok @samsoundcard ↗
         </button>
       </div>
+      )}
 
       {prefsOpen && <PrefsDialog state={appState} onClose={() => setPrefsOpen(false)} />}
       {midiOpen && <MidiDialog state={appState} selected={selected} onClose={() => setMidiOpen(false)} />}

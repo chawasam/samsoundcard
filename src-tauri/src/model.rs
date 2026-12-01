@@ -317,6 +317,8 @@ pub struct Prefs {
     pub view: String,
     pub key_size: f32,
     pub collapsed: Collapsed,
+    /// Keyboard-only view: no toolbar, panels or footer (portrait monitors).
+    pub compact: bool,
     pub recent_files: Vec<String>,
     pub keep_awake: bool,
     pub midi_note_channel: u8,
@@ -343,6 +345,7 @@ impl Default for Prefs {
             view: "keyboard".into(),
             key_size: 1.0,
             collapsed: Collapsed::default(),
+            compact: false,
             recent_files: Vec::new(),
             keep_awake: true,
             midi_note_channel: 0,

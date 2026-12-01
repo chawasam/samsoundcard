@@ -239,7 +239,9 @@ fn main() {
             if let Some(file) = argv.iter().skip(1).find(|a| a.ends_with(".sscmap")) {
                 open_second(app, file);
             }
+            // A second launch brings the one window back, also when it is hidden in the tray.
             if let Some(window) = app.get_webview_window("main") {
+                let _ = window.show();
                 let _ = window.unminimize();
                 let _ = window.set_focus();
             }

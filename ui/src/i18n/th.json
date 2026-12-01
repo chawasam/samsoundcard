@@ -1,4 +1,11 @@
 {
+  "about.title": "เกี่ยวกับ SamSoundCard",
+  "about.version": "เวอร์ชัน",
+  "about.desc": "โปรแกรมกด Sound effect ฟรีสำหรับ Windows",
+  "about.latest": "ดูเวอร์ชันล่าสุด",
+  "compact.enter": "คีย์บอร์ดอย่างเดียว",
+  "compact.enterTip": "ซ่อนเมนูและแผงตั้งค่า ให้คีย์บอร์ดเต็มหน้าต่าง (เหมาะกับจอแนวตั้ง)",
+  "compact.exit": "แสดงเมนู",
   "app.loading": "กำลังโหลด…",
   "app.untitled": "ไม่มีชื่อ",
   "app.unsaved": "ยังไม่ได้บันทึก",

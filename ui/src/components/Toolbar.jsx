@@ -20,6 +20,7 @@ import { toast } from '../lib/toast'
 import { ACCENTS, THEMES, applyAccent } from '../lib/theme'
 import { ALL_KEYS, hex } from '../lib/layout'
 import HelpDialog from './HelpDialog'
+import AboutDialog from './AboutDialog'
 
 function baseName(path) {
   if (!path) return ''
@@ -91,6 +92,7 @@ export default function Toolbar({ state, selected, onOpenPrefs, onOpenMidi }) {
   const [accentOpen, setAccentOpen] = useState(false)
   const fileActions = useRef({ openKeymap() {}, saveAs() {}, save() {}, newKeymap() {} })
   const [helpOpen, setHelpOpen] = useState(false)
+  const [aboutOpen, setAboutOpen] = useState(false)
   const [recordOpen, setRecordOpen] = useState(false)
   const [inputs, setInputs] = useState([])
   const [device, setDevice] = useState('')
@@ -346,6 +348,15 @@ export default function Toolbar({ state, selected, onOpenPrefs, onOpenMidi }) {
                   importSoundplant()
                 }}
               />
+              <div className="my-1 border-t border-zinc-200 dark:border-zinc-800" />
+              <FileRow
+                label={t('about.title')}
+                shortcut={'v' + __APP_VERSION__}
+                onClick={() => {
+                  setFileOpen(false)
+                  setAboutOpen(true)
+                }}
+              />
             </div>
           </>
         )}
@@ -565,6 +576,14 @@ export default function Toolbar({ state, selected, onOpenPrefs, onOpenMidi }) {
           {t('toolbar.viewPads')}
         </button>
       </div>
+      <button
+        type="button"
+        onClick={() => call('set_prefs', { patch: { compact: true } })}
+        title={t('compact.enterTip')}
+        className="h-7 rounded-md border border-zinc-300/80 px-2 text-xs text-zinc-600 transition-colors duration-150 hover:border-violet-400 hover:text-violet-600 dark:border-zinc-700 dark:text-zinc-300"
+      >
+        ⤡ {t('compact.enter')}
+      </button>
 
       <div className="flex items-center gap-1.5">
         <span className="text-[length:calc(10px*var(--ts))] uppercase tracking-wider text-zinc-500">{t('toolbar.keySize')}</span>
@@ -715,6 +734,7 @@ export default function Toolbar({ state, selected, onOpenPrefs, onOpenMidi }) {
       </TB>
 
       <HelpDialog open={helpOpen} onClose={() => setHelpOpen(false)} />
+      <AboutDialog open={aboutOpen} onClose={() => setAboutOpen(false)} />
     </div>
   )
 }
