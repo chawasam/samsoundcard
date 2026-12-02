@@ -18,6 +18,7 @@ export default function PadGrid({
   onDrop,
   onDragOver,
   onDragLeave,
+  remoteKeys,
 }) {
   const keys = (keymap.banks[bank] && keymap.banks[bank].keys) || {}
   const unit = 88
@@ -44,6 +45,7 @@ export default function PadGrid({
             selected={selected.includes(entry.id)}
             playing={progressMap[entry.id] != null}
             pressed={pressed.has(entry.id)}
+            remote={!!remoteKeys && remoteKeys.has(entry.id)}
             hovered={hovered === entry.id}
             missing={!!slot && missing.includes(slot.file)}
             progress={progressMap[entry.id]}

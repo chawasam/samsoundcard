@@ -615,6 +615,11 @@ const commands = {
   async reveal_in_explorer() {
     toast('info', 'toast.revealed')
   },
+
+  // The browser preview has no network server: the remote stays off.
+  async remote_info() {
+    return { running: false, links: [], allowBanks: true, clients: [] }
+  },
 }
 
 export async function call(cmd, args = {}) {

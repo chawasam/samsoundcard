@@ -1,6 +1,6 @@
 [package]
 name = "samsoundcard"
-version = "0.1.4"
+version = "0.1.5"
 description = "SamSoundCard"
 authors = ["SamSoundCard"]
 edition = "2021"
@@ -21,6 +21,9 @@ hound = "3.5"
 midir = "0.10"
 cpal = "0.15"
 rtrb = "0.3"
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "ws"] }
+tokio = { version = "1", features = ["net", "sync", "macros", "time"] }
+if-addrs = "0.13"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_Power", "Win32_Security", "Win32_UI_Shell", "Win32_System_Registry"] }

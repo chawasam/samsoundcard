@@ -31,6 +31,7 @@ export default function KeyboardGrid({
   compact,
   compactBar,
   onCompactSize,
+  remoteKeys,
 }) {
   const boxRef = useRef(null)
   const [area, setArea] = useState({ w: 0, h: 0 })
@@ -174,6 +175,7 @@ export default function KeyboardGrid({
                   playing={progress != null}
                   count={countMap[entry.id] || 0}
                   pressed={pressed.has(entry.id)}
+                  remote={!!remoteKeys && remoteKeys.has(entry.id)}
                   hovered={hovered === entry.id}
                   missing={!!slot && missing.includes(slot.file)}
                   progress={progress}

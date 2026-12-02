@@ -86,7 +86,7 @@ function FileRow({ label, shortcut, onClick }) {
   )
 }
 
-export default function Toolbar({ state, selected, onOpenPrefs, onOpenMidi }) {
+export default function Toolbar({ state, selected, onOpenPrefs, onOpenMidi, onOpenRemote, remoteChip }) {
   const { keymap, prefs, recording } = state
   const [fileOpen, setFileOpen] = useState(false)
   const [accentOpen, setAccentOpen] = useState(false)
@@ -153,7 +153,8 @@ export default function Toolbar({ state, selected, onOpenPrefs, onOpenMidi }) {
       }
       // The File menu shows these shortcuts, so they must work.
       if (event.ctrlKey && !event.altKey) {
-        const key = event.key.toLowerCase()
+        // A Latin letter as typed (AZERTY/QWERTZ keep their own Z/Y); a Thai letter by its physical key.
+        const key = /^[a-z]$/i.test(event.key) || !event.code.startsWith('Key') ? event.key.toLowerCase() : event.code.slice(3).toLowerCase()
         if (key === 'n') {
           event.preventDefault()
           fileActions.current.newKeymap()
@@ -255,6 +256,7 @@ export default function Toolbar({ state, selected, onOpenPrefs, onOpenMidi }) {
           SamSoundCard
           <span className="normal-case tracking-normal text-zinc-500 group-hover:text-violet-400">· TikTok @samsoundcard ↗</span>
         </button>
+        <span className="flex min-w-0 items-center gap-2">
         <span className="truncate text-sm font-semibold">
           {fileName}
           {state.dirty && (
@@ -262,6 +264,8 @@ export default function Toolbar({ state, selected, onOpenPrefs, onOpenMidi }) {
               •
             </span>
           )}
+        </span>
+        {remoteChip}
         </span>
       </div>
 
@@ -346,6 +350,13 @@ export default function Toolbar({ state, selected, onOpenPrefs, onOpenMidi }) {
                 onClick={() => {
                   setFileOpen(false)
                   importSoundplant()
+                }}
+              />
+              <FileRow
+                label={t('remote.menu')}
+                onClick={() => {
+                  setFileOpen(false)
+                  onOpenRemote()
                 }}
               />
               <div className="my-1 border-t border-zinc-200 dark:border-zinc-800" />

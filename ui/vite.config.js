@@ -17,5 +17,7 @@ export default defineConfig({
     target: 'chrome110',
     outDir: 'dist',
     emptyOutDir: true,
+    // remote.html: the page a helper opens on another computer (served by src-tauri/src/remote.rs).
+    rollupOptions: { input: { main: 'index.html', remote: 'remote.html' } },
   },
 })

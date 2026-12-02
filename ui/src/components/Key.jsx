@@ -52,6 +52,7 @@ export default function Key({
   playing,
   count,
   pressed,
+  remote,
   hovered,
   missing,
   progress,
@@ -81,7 +82,9 @@ export default function Key({
       'transform 180ms cubic-bezier(.34,1.56,.64,1), box-shadow 400ms cubic-bezier(.22,1,.36,1), border-color 200ms cubic-bezier(.4,0,.2,1)',
   }
   if (color) style.backgroundImage = `linear-gradient(180deg, ${color}, ${color}d9)`
-  if (playing) style.boxShadow = `0 0 0 2px ${glow}, 0 0 22px 4px ${color ? color + '88' : 'rgb(var(--accent-400) / 0.55)'}`
+  // A helper's press (remote) shows in sky blue, over the playing glow.
+  if (remote) style.boxShadow = '0 0 0 2px #38bdf8, 0 0 20px 4px #38bdf888'
+  else if (playing) style.boxShadow = `0 0 0 2px ${glow}, 0 0 22px 4px ${color ? color + '88' : 'rgb(var(--accent-400) / 0.55)'}`
   else if (hovered) style.boxShadow = '0 0 0 2px #34d399, 0 0 18px 2px #34d39966'
 
   return (

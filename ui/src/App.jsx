@@ -16,6 +16,7 @@ import KeyPanel from './components/KeyPanel'
 import ChannelsMeter from './components/ChannelsMeter'
 import PrefsDialog from './components/PrefsDialog'
 import MidiDialog from './components/MidiDialog'
+import RemoteDialog from './components/RemoteDialog'
 import KeyMenu from './components/KeyMenu'
 import Waveform from './components/Waveform'
 
@@ -157,7 +158,28 @@ export default function App() {
       next.add(event.key)
       return next
     })
+    // A helper's press glows sky blue for a moment, so the VJ sees who played it.
+    if (event.remote) {
+      setRemoteKeys((previous) => new Set(previous).add(event.key))
+      clearTimeout(remoteGlow.current[event.key])
+      remoteGlow.current[event.key] = setTimeout(() => {
+        setRemoteKeys((previous) => {
+          const next = new Set(previous)
+          next.delete(event.key)
+          return next
+        })
+      }, 700)
+    }
   })
+
+  const [remote, setRemote] = useState(null)
+  const [remoteOpen, setRemoteOpen] = useState(false)
+  const [remoteKeys, setRemoteKeys] = useState(() => new Set())
+  const remoteGlow = useRef({})
+  useSubscribe('remote', (info) => setRemote(info))
+  useEffect(() => {
+    call('remote_info').then(setRemote, () => {})
+  }, [])
 
   useSubscribe('key-up', (event) => {
     setPressed((previous) => {
@@ -272,11 +294,21 @@ export default function App() {
         if (event.code === 'Escape') event.target.blur()
         return
       }
-      const ctrl = event.ctrlKey || event.metaKey
-      const lower = event.key.toLowerCase()
+      // AltGr arrives as Ctrl+Alt: AltGr+Z is a letter on some layouts, not undo.
+      const ctrl = (event.ctrlKey || event.metaKey) && !event.altKey
+      // A Latin letter as typed (AZERTY/QWERTZ keep their own Z/Y); a Thai letter by its physical key.
+      const lower = /^[a-z]$/i.test(event.key) || !event.code.startsWith('Key') ? event.key.toLowerCase() : event.code.slice(3).toLowerCase()
       if (ctrl && (lower === 'z' || lower === 'y')) {
         event.preventDefault()
         call(lower === 'z' ? 'undo' : 'redo')
+        return
+      }
+      // The Toolbar owns Ctrl+S, but keyboard-only mode does not mount it.
+      if (ctrl && lower === 's' && stateRef.current && stateRef.current.prefs.compact) {
+        event.preventDefault()
+        const s = stateRef.current
+        if (s.path && !event.shiftKey) call('save_keymap', { path: null })
+        else pickSavePath().then((path) => path && call('save_keymap', { path }))
         return
       }
       // Ctrl+Shift+1: let every "play once" key play again (Soundplant's shortcut).
@@ -539,7 +571,19 @@ export default function App() {
     onDoubleClick: handleDoubleClick,
     onContextMenu: handleContextMenu,
     onDragStart: handleDragStart,
+    remoteKeys,
   }
+  const helpers = remote && remote.running ? remote.clients : []
+  const remoteChip = remote && remote.running && (
+    <button
+      type="button"
+      onClick={() => setRemoteOpen(true)}
+      className="flex shrink-0 items-center gap-1 rounded-full border border-emerald-500/60 px-2 py-0.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400"
+    >
+      <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+      {t('remote.chip', { n: helpers.filter((h) => h.approved).length })}
+    </button>
+  )
 
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-zinc-100 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100">
@@ -550,6 +594,8 @@ export default function App() {
             selected={selected}
             onOpenPrefs={() => setPrefsOpen(true)}
             onOpenMidi={() => setMidiOpen(true)}
+            onOpenRemote={() => setRemoteOpen(true)}
+            remoteChip={remoteChip}
           />
           <BankTabs state={appState} />
         </>
@@ -587,6 +633,7 @@ export default function App() {
                       </button>
                     ))}
                   </div>
+                  {remoteChip}
                   <button
                     type="button"
                     onClick={() => restoreWindow().finally(() => call('set_prefs', { patch: { compact: false } }))}
@@ -671,6 +718,33 @@ export default function App() {
 
       {prefsOpen && <PrefsDialog state={appState} onClose={() => setPrefsOpen(false)} />}
       {midiOpen && <MidiDialog state={appState} selected={selected} onClose={() => setMidiOpen(false)} />}
+      <RemoteDialog open={remoteOpen} info={remote} onClose={() => setRemoteOpen(false)} />
+      {/* A helper asking to join: shown in every mode, also keyboard-only, until answered. */}
+      {helpers.some((h) => !h.approved) && (
+        <div className="fixed left-1/2 top-3 z-50 flex -translate-x-1/2 flex-col gap-2">
+          {helpers
+            .filter((h) => !h.approved)
+            .map((h) => (
+              <div key={h.id} className="flex items-center gap-3 rounded-xl border border-sky-400/60 bg-zinc-50 px-4 py-2.5 shadow-2xl dark:bg-zinc-900">
+                <span className="text-sm font-semibold">{t('remote.asks', { name: h.name })}</span>
+                <button
+                  type="button"
+                  onClick={() => call('remote_answer', { id: h.id, allow: true })}
+                  className="h-8 rounded-md bg-sky-500 px-3 text-xs font-semibold text-white hover:bg-sky-400"
+                >
+                  {t('remote.allow')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => call('remote_answer', { id: h.id, allow: false })}
+                  className="h-8 rounded-md border border-zinc-300 px-3 text-xs dark:border-zinc-700"
+                >
+                  {t('remote.deny')}
+                </button>
+              </div>
+            ))}
+        </div>
+      )}
       {ghost && (
         <div
           className="pointer-events-none fixed z-50 rounded-lg border border-white/30 px-3 py-2 text-xs font-semibold text-white shadow-2xl"

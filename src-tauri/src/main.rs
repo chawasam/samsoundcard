@@ -7,6 +7,7 @@ mod keyhook;
 mod midi;
 mod model;
 mod recorder;
+mod remote;
 mod soundplant;
 mod store;
 mod undo;
@@ -161,6 +162,7 @@ fn setup(app: &mut tauri::App) -> Result<(), String> {
         let _ = handle.emit("toast", serde_json::json!({ "level": "error", "key": "toast.hookFailed" }));
     }
     elevation::start_watch(handle.clone());
+    remote::init(&handle);
     Ok(())
 }
 
@@ -310,7 +312,13 @@ fn main() {
             commands::open_in_editor,
             commands::reload_sound,
             commands::export_selection_wav,
-            commands::reveal_in_explorer
+            commands::reveal_in_explorer,
+            remote::remote_info,
+            remote::remote_start,
+            remote::remote_stop,
+            remote::remote_answer,
+            remote::remote_kick,
+            remote::remote_allow_banks
         ])
         .run(tauri::generate_context!())
         .expect("error while running SamSoundCard");
