@@ -160,10 +160,6 @@ pub fn import_soundplant(app: AppHandle, state: State<'_, Mutex<AppCore>>, path:
     let imported = crate::soundplant::import(Path::new(&path))?;
     let snap = core.keymap.clone();
     core.undo.push(snap);
-    if let Some(v) = imported.master_volume {
-        core.keymap.global.master_volume = v;
-        core.audio.send(engine::Cmd::SetMaster { gain: v });
-    }
     core.keymap.banks.push(imported.bank);
     core.keymap.active_bank = core.keymap.banks.len() - 1;
     core.dirty = true;

@@ -61,7 +61,7 @@ Settings → Privacy & security → Windows Security → App & browser control �
 - อัดเสียงจากไมค์ลงปุ่ม, อัดเสียงที่โปรแกรมเล่นออกเป็นไฟล์ WAV
 - MIDI: ผูกโน้ตกับปุ่ม, ผูกลูกบิด/เฟดเดอร์ (CC) กับระดับเสียง แพน ความเร็ว fade และเสียงหลัก
 - เปิดไฟล์ wav, mp3, flac, ogg, m4a, aac, aiff และเสียงจากไฟล์วิดีโอ mp4, mov, mkv, webm
-- นำเข้า keymap ของ Soundplant, บันทึก keymap พร้อมรวมไฟล์เสียงไว้โฟลเดอร์เดียว
+- นำเข้า keymap ของ Soundplant (ไฟล์จาก Soundplant 50 ขึ้นไป), บันทึก keymap พร้อมรวมไฟล์เสียงไว้โฟลเดอร์เดียว
 - เลือกอุปกรณ์เสียงออก, ธีมสี, ขนาดตัวอักษร, ภาษาไทย/อังกฤษ, ย่อไปถาด (tray)
 
 ### Build จากซอร์สโค้ด
@@ -139,7 +139,7 @@ turning it off cannot be undone without resetting Windows (check Settings → Sy
 - Record from a microphone onto a key; record the program output to WAV
 - MIDI: map notes to keys; knobs/faders (CC) for volume, pan, speed, fades and master volume
 - Plays wav, mp3, flac, ogg, m4a, aac, aiff and the audio track of mp4, mov, mkv, webm
-- Soundplant keymap import; save a keymap together with all its sounds in one folder
+- Soundplant keymap import (files from Soundplant 50 or newer); save a keymap together with all its sounds in one folder
 - Output device selection, colour themes, text size, Thai/English UI, minimize to tray
 
 ### Build from source
