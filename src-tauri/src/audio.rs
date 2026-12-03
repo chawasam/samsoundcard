@@ -65,6 +65,10 @@ struct Inner {
     decoding: Arc<Mutex<HashSet<(PathBuf, usize, u16)>>>,
     failed: Arc<Mutex<HashSet<PathBuf>>>,
     awake: AtomicBool,
+    /// Any voice sounding right now (kept by the pump thread).
+    busy: AtomicBool,
+    /// Bumped on every stream rebuild: the new engine starts empty, so the pump forgets voices.
+    generation: AtomicU32,
     // Output stream ownership lives here (not in AudioService) so the pump thread can
     // rebuild a lost stream and replace the same stop handle the commands use.
     stop: Mutex<Option<SyncSender<()>>>,
@@ -237,6 +241,8 @@ impl AudioService {
             decoding: Arc::new(Mutex::new(HashSet::new())),
             failed: Arc::new(Mutex::new(HashSet::new())),
             awake: AtomicBool::new(false),
+            busy: AtomicBool::new(false),
+            generation: AtomicU32::new(0),
             stop: Mutex::new(None),
             lost: Mutex::new(None),
             opened: Mutex::new(String::new()),
@@ -252,6 +258,7 @@ impl AudioService {
     /// is empty: callers must push globals and slots again (`commands::resync_engine`).
     pub fn rebuild(&self, device: Option<String>, buffer: u32) -> bool {
         let inner = &self.inner;
+        inner.generation.fetch_add(1, Ordering::Relaxed);
         if let Ok(mut w) = inner.want.lock() {
             *w = (device.clone(), buffer);
         }
@@ -410,7 +417,17 @@ impl AudioService {
         self.inner.get_sample(path).map(|s| s.peaks.clone()).unwrap_or_default()
     }
 
+    /// Master volume, limiter and FX settings of the keymap.
+    pub fn send_global(&self, global: &crate::model::Global) {
+        self.inner.send(Cmd::SetMaster { gain: global.master_volume });
+        self.inner.send(Cmd::SetLimiter(global.limiter.to_engine()));
+        self.inner.send(Cmd::SetFx(global.fx()));
+    }
+
+    /// Push the keymap's globals and the active bank's keys into the engine. The globals ride
+    /// along so every path that loads a keymap (start, open, new, undo, import...) applies them.
     pub fn sync_bank(&self, keymap: &Keymap, target: f64) {
+        self.send_global(&keymap.global);
         let active = keymap.active_bank;
         let mut keys = HashSet::new();
         if let Some(bank) = keymap.bank(active) {
@@ -772,6 +789,11 @@ impl AudioService {
         rec.and_then(|r| r.finish().ok())
     }
 
+    /// True while any sound is playing; the updater refuses to install then.
+    pub fn is_busy(&self) -> bool {
+        self.inner.busy.load(Ordering::Relaxed)
+    }
+
     pub fn is_output_recording(&self) -> bool {
         self.inner.output.lock().map(|o| o.is_some()).unwrap_or(false)
     }
@@ -787,10 +809,19 @@ fn pump_loop(inner: Arc<Inner>) {
     let mut keep = true;
     let mut progress: HashMap<(u16, u32), (f64, f64)> = HashMap::new();
     let mut playing: HashSet<(u16, u32)> = HashSet::new();
+    let mut generation = inner.generation.load(Ordering::Relaxed);
     let mut last = Instant::now();
     let mut ticks = 0u32;
     loop {
         std::thread::sleep(Duration::from_millis(15));
+        // Any rebuild (device change in Settings too, not only our reconnect below) drops the
+        // old engine's voices without Ended events.
+        let now_gen = inner.generation.load(Ordering::Relaxed);
+        if now_gen != generation {
+            generation = now_gen;
+            progress.clear();
+            playing.clear();
+        }
         if last_check.elapsed() >= Duration::from_secs(1) {
             last_check = Instant::now();
             ticks = ticks.wrapping_add(1);
@@ -880,6 +911,7 @@ fn pump_loop(inner: Arc<Inner>) {
             keep = v;
         }
         // `playing` is maintained across the poll above; voices are removed on Ended.
+        inner.busy.store(!playing.is_empty(), Ordering::Relaxed);
         set_awake(&inner, keep && !playing.is_empty());
     }
 }

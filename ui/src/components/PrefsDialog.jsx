@@ -177,6 +177,13 @@ export default function PrefsDialog({ state, onClose }) {
                 onChange={(event) => set({ keepAwake: event.target.checked })}
               />
             </Row>
+            <Row label={t('prefs.checkUpdates')}>
+              <input
+                type="checkbox"
+                checked={prefs.checkUpdates !== false}
+                onChange={(event) => set({ checkUpdates: event.target.checked })}
+              />
+            </Row>
           </div>
 
           <div className="space-y-1.5 rounded-md border border-zinc-300/70 p-2.5 dark:border-zinc-800">

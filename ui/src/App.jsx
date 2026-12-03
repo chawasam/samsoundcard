@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { buildReport, logLine } from './lib/diag'
-import { askUnsaved, call, relaunchAsAdmin, isTauri, on, onFileDrop, openUrl, pickFiles, pickSavePath, LINE_URL, TIKTOK_URL } from './lib/api'
+import { call, relaunchAsAdmin, isTauri, on, onFileDrop, openUrl, pickFiles, pickSavePath, LINE_URL, TIKTOK_URL } from './lib/api'
+import { checkUpdate, resolveUnsaved } from './lib/update'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { LogicalSize } from '@tauri-apps/api/dpi'
 import { bankName, setLanguage, t } from './lib/i18n'
@@ -19,6 +20,7 @@ import MidiDialog from './components/MidiDialog'
 import RemoteDialog from './components/RemoteDialog'
 import KeyMenu from './components/KeyMenu'
 import Waveform from './components/Waveform'
+import UpdateBanner from './components/UpdateBanner'
 
 const CAPS = {}
 ALL_KEYS.forEach((entry) => {
@@ -83,6 +85,7 @@ export default function App() {
   const [anchor, setAnchor] = useState(null)
   const [pressed, setPressed] = useState(() => new Set())
   const [voices, setVoices] = useState({})
+  const [update, setUpdate] = useState(null)
   const [meter, setMeter] = useState({ l: 0, r: 0 })
   const [toasts, setToasts] = useState([])
   const [hovered, setHovered] = useState(null)
@@ -253,6 +256,18 @@ export default function App() {
   const stateRef = useRef(null)
   stateRef.current = appState
 
+  // Look for a new version once, a few seconds after start (notify only; never installs itself).
+  // Keyed on "loaded", not on appState: every state event would otherwise cancel the timer.
+  const loaded = appState !== null
+  useEffect(() => {
+    if (!loaded || !isTauri || stateRef.current.prefs.checkUpdates === false) return undefined
+    const timer = setTimeout(async () => {
+      const found = await checkUpdate()
+      if (found && found.version !== stateRef.current.prefs.skippedVersion) setUpdate(found)
+    }, 5000)
+    return () => clearTimeout(timer)
+  }, [loaded])
+
   // Closing with unsaved changes asks first (Save / Don't save / Cancel).
   useEffect(() => {
     if (!isTauri) return undefined
@@ -260,23 +275,7 @@ export default function App() {
     let disposed = false
     getCurrentWindow()
       .onCloseRequested(async (event) => {
-        const s = stateRef.current
-        if (!s || !s.dirty) return
-        const choice = await askUnsaved()
-        if (choice === 'cancel') {
-          event.preventDefault()
-          return
-        }
-        if (choice === 'save') {
-          let path = s.path
-          if (!path) path = await pickSavePath()
-          if (!path) {
-            event.preventDefault()
-            return
-          }
-          const ok = await call('save_keymap', { path }).then(() => true, () => false)
-          if (!ok) event.preventDefault()
-        }
+        if (!(await resolveUnsaved(stateRef.current))) event.preventDefault()
       })
       .then((fn) => {
         if (disposed) fn()
@@ -603,7 +602,9 @@ export default function App() {
 
       <div className="flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col">
-        <div className={clsx('min-h-0 flex-1 overflow-auto', compact ? 'p-2' : 'p-3')}>
+        {/* Gutter always reserved: a scrollbar that came and went changed the width the keyboard
+            fits to, which resized the keys, which toggled the scrollbar again (keys shook). */}
+        <div className={clsx('min-h-0 flex-1 overflow-auto [scrollbar-gutter:stable]', compact ? 'p-2' : 'p-3')}>
           {prefs.view === 'pad' && !compact ? (
             <PadGrid {...gridProps} />
           ) : (
@@ -767,6 +768,19 @@ export default function App() {
           selected={selected}
           onAssign={assignTo}
           onClose={() => setMenu(null)}
+        />
+      )}
+
+      {update && (
+        <UpdateBanner
+          update={update}
+          state={appState}
+          playing={Object.keys(voices).length > 0}
+          onLater={() => setUpdate(null)}
+          onSkip={() => {
+            call('set_prefs', { patch: { skippedVersion: update.version } })
+            setUpdate(null)
+          }}
         />
       )}
 

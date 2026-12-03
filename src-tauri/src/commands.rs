@@ -310,9 +310,6 @@ pub fn open_new_window() -> Result<(), String> {
 /// Push globals, prefs and the active bank into the engine (after a stream rebuild the engine
 /// starts empty).
 pub fn resync_engine(core: &AppCore) {
-    let global = &core.keymap.global;
-    core.audio.send(engine::Cmd::SetMaster { gain: global.master_volume });
-    core.audio.send(engine::Cmd::SetLimiter(global.limiter.to_engine()));
     let curve = if core.prefs.fade_curve == "exponential" {
         engine::FadeCurve::Exponential
     } else {
@@ -328,12 +325,12 @@ pub fn resync_engine(core: &AppCore) {
 pub fn set_global(app: AppHandle, state: State<'_, Mutex<AppCore>>, patch: Value) -> Result<(), String> {
     let mut core = state.lock().map_err(|e| e.to_string())?;
     let snap = core.keymap.clone();
-    core.undo.push(snap);
+    // Coalesced: a master/FX slider drag is one undo step, not one per 50 ms.
+    core.undo.push_coalesced(snap);
     let mut global = core.keymap.global.clone();
     merge(&mut global, patch)?;
-    core.keymap.global = global.clone();
-    core.audio.send(engine::Cmd::SetMaster { gain: global.master_volume });
-    core.audio.send(engine::Cmd::SetLimiter(global.limiter.to_engine()));
+    core.audio.send_global(&global);
+    core.keymap.global = global;
     core.dirty = true;
     emit_state(&app, &core);
     Ok(())

@@ -745,7 +745,7 @@ export default function Toolbar({ state, selected, onOpenPrefs, onOpenMidi, onOp
       </TB>
 
       <HelpDialog open={helpOpen} onClose={() => setHelpOpen(false)} />
-      <AboutDialog open={aboutOpen} onClose={() => setAboutOpen(false)} />
+      <AboutDialog open={aboutOpen} onClose={() => setAboutOpen(false)} state={state} />
     </div>
   )
 }

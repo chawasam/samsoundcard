@@ -11,6 +11,7 @@ mod remote;
 mod soundplant;
 mod store;
 mod undo;
+mod update;
 
 use commands::AppCore;
 use keyhook::{Combo, HookEvent};
@@ -83,8 +84,8 @@ fn setup(app: &mut tauri::App) -> Result<(), String> {
     {
         let state = app.state::<Mutex<AppCore>>();
         if let Ok(core) = state.lock() {
-            let (map, target) = (core.keymap.clone(), core.prefs.loudness_target);
-            core.audio.sync_bank(&map, target);
+            // Not just sync_bank: the saved fade curve and duck ramp must reach the engine too.
+            commands::resync_engine(&core);
             let _ = handle.emit("state", core.snapshot());
         };
     }
@@ -252,6 +253,7 @@ fn main() {
     builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .on_window_event(|window, event| {
             if let WindowEvent::Resized(_) = event {
                 if matches!(window.is_minimized(), Ok(true)) {
@@ -272,6 +274,8 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_state,
+            update::check_update,
+            update::install_update,
             commands::new_keymap,
             commands::open_keymap,
             commands::save_keymap,

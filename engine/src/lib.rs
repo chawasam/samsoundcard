@@ -12,10 +12,10 @@ use std::sync::Arc;
 use rtrb::{Consumer, Producer, RingBuffer};
 use serde::{Deserialize, Serialize};
 
-pub use dsp::{FadeCurve, LimiterParams};
+pub use dsp::{FadeCurve, FxParams, LimiterParams};
 pub use sample::{decode_file, resample, Sample, PEAK_BUCKETS};
 
-use dsp::{pan_gains, Biquad, BiquadState, Limiter};
+use dsp::{pan_gains, Biquad, BiquadState, Echo, Limiter, Reverb};
 
 pub const SLOTS: usize = 512;
 pub const MAX_VOICES: usize = 256;
@@ -26,6 +26,11 @@ const MIN_FADE_SECS: f32 = 0.05;
 const MUTE_RAMP_SECS: f32 = 0.005;
 const PENDING_GARBAGE: usize = 64;
 const FILTER_Q: f32 = std::f32::consts::FRAC_1_SQRT_2;
+/// Hard stop-all ramps the FX tails out over this long, then clears them.
+const FX_KILL_SECS: f32 = 0.02;
+/// The FX buses stop processing after this long with no input and silent output
+/// (longer than the longest echo, so nothing audible is left in the buffers).
+const FX_IDLE_SECS: f32 = dsp::ECHO_MAX_SECS + 0.5;
 
 pub fn version() -> &'static str {
     env!("CARGO_PKG_VERSION")
@@ -93,6 +98,10 @@ pub struct KeyParams {
     pub lowpass_hz: f32,
     /// Highpass cutoff in Hz; 0 = off.
     pub highpass_hz: f32,
+    /// Send to the shared reverb bus, 0..1.
+    pub reverb: f32,
+    /// Send to the shared echo bus, 0..1.
+    pub echo: f32,
 }
 
 impl Default for KeyParams {
@@ -117,6 +126,8 @@ impl Default for KeyParams {
             rand_gain_db: 0.0,
             lowpass_hz: 0.0,
             highpass_hz: 0.0,
+            reverb: 0.0,
+            echo: 0.0,
         }
     }
 }
@@ -136,6 +147,7 @@ pub enum Cmd {
     ResetLimitOnePlay,
     SetMaster { gain: f32 },
     SetLimiter(LimiterParams),
+    SetFx(FxParams),
     SetFadeCurve(FadeCurve),
     SetDuckRamp { secs: f32 },
     Seek { key: KeyId, secs: f64 },
@@ -241,6 +253,13 @@ pub struct Engine {
     pending: Vec<Arc<Sample>>,
     master: f32,
     limiter: Limiter,
+    reverb: Reverb,
+    echo: Echo,
+    /// FX buses skipped: no input and silent long enough that the buffers hold nothing audible.
+    fx_idle: bool,
+    fx_quiet: u32,
+    /// Wet multiplier during a hard stop-all; `None` when not fading.
+    fx_kill: Option<f32>,
     curve: FadeCurve,
     duck_step: f32,
     tap: bool,
@@ -276,6 +295,11 @@ pub fn new(rate: u32) -> (Engine, Controller) {
         pending: Vec::with_capacity(PENDING_GARBAGE),
         master: 1.0,
         limiter: Limiter::new(rate),
+        reverb: Reverb::new(rate),
+        echo: Echo::new(rate),
+        fx_idle: true,
+        fx_quiet: 0,
+        fx_kill: None,
         curve: FadeCurve::Linear,
         duck_step: 1.0 / (0.15 * rate as f32),
         tap: false,
@@ -339,10 +363,13 @@ impl Engine {
         let mute_step = 1.0 / (MUTE_RAMP_SECS * rate);
         let curve = self.curve;
         let duck_step = self.duck_step;
+        let fx_idle_frames = (FX_IDLE_SECS * rate) as u32;
+        let fx_kill_step = 1.0 / (FX_KILL_SECS * rate);
 
         let (frames, _) = out.as_chunks_mut::<2>();
         for frame in frames {
             let (mut l, mut r) = (0.0f32, 0.0f32);
+            let (mut rev_l, mut rev_r, mut echo_l, mut echo_r) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
             for v in self.voices.iter_mut() {
                 if v.done || v.paused {
                     continue;
@@ -399,8 +426,17 @@ impl Engine {
 
                 let (pl, pr) = pan_gains(v.p.pan);
                 let g = env * v.mute_gain * v.duck * v.p.gain;
-                l += sl * g * pl;
-                r += sr * g * pr;
+                let (vl, vr) = (sl * g * pl, sr * g * pr);
+                l += vl;
+                r += vr;
+                if v.p.reverb > 0.0 {
+                    rev_l += vl * v.p.reverb;
+                    rev_r += vr * v.p.reverb;
+                }
+                if v.p.echo > 0.0 {
+                    echo_l += vl * v.p.echo;
+                    echo_r += vr * v.p.echo;
+                }
 
                 v.age += 1;
                 v.pos += step;
@@ -409,6 +445,38 @@ impl Engine {
                         v.pos = start + (v.pos - end) % (end - start).max(1.0);
                     } else {
                         v.done = true;
+                    }
+                }
+            }
+            let fed = rev_l != 0.0 || rev_r != 0.0 || echo_l != 0.0 || echo_r != 0.0;
+            if fed {
+                self.fx_idle = false;
+            }
+            if !self.fx_idle {
+                let (rl, rr) = self.reverb.process(rev_l, rev_r);
+                let (el, er) = self.echo.process(echo_l, echo_r);
+                let (mut wl, mut wr) = (rl + el, rr + er);
+                if let Some(k) = self.fx_kill.as_mut() {
+                    wl *= *k;
+                    wr *= *k;
+                    *k -= fx_kill_step;
+                    if *k <= 0.0 {
+                        self.fx_kill = None;
+                        self.clear_fx();
+                    }
+                }
+                l += wl;
+                r += wr;
+                if fed || wl.abs() + wr.abs() > 1e-6 {
+                    self.fx_quiet = 0;
+                } else {
+                    self.fx_quiet += 1;
+                    if self.fx_quiet >= fx_idle_frames {
+                        // Nothing audible is left, so skip zeroing the buffers (MBs at high rates)
+                        // inside the callback; the leftovers are below -120 dB.
+                        self.fx_idle = true;
+                        self.fx_quiet = 0;
+                        self.echo.snap();
                     }
                 }
             }
@@ -497,7 +565,17 @@ impl Engine {
             }
             Cmd::Press { key, shift } => self.press(key, shift),
             Cmd::Release { key } => self.release(key),
-            Cmd::StopAll { fade } => self.stop_where(fade, |v| v.p.priority.level() < 2),
+            Cmd::StopAll { fade } => {
+                self.stop_where(fade, |v| v.p.priority.level() < 2);
+                // The buses are shared: a surviving Highest voice that sends keeps its tail.
+                let survivor_sends = self
+                    .voices
+                    .iter()
+                    .any(|v| !v.done && !v.fading && (v.p.reverb > 0.0 || v.p.echo > 0.0));
+                if !fade && !self.fx_idle && !survivor_sends {
+                    self.fx_kill = Some(1.0);
+                }
+            }
             Cmd::StopNormal { fade } => self.stop_where(fade, |v| v.p.priority.level() == 0),
             Cmd::StopKey { key, fade } => self.stop_where(fade, |v| v.key == key),
             Cmd::StopVoice { voice, fade } => self.stop_where(fade, |v| v.id == voice),
@@ -505,6 +583,7 @@ impl Engine {
                 for v in self.voices.iter_mut() {
                     v.done = true;
                 }
+                self.clear_fx();
             }
             Cmd::ResetLimitOnePlay => {
                 for s in self.slots.iter_mut() {
@@ -513,6 +592,13 @@ impl Engine {
             }
             Cmd::SetMaster { gain } => self.master = gain.max(0.0),
             Cmd::SetLimiter(p) => self.limiter.set(p),
+            Cmd::SetFx(p) => {
+                self.reverb.set(&p);
+                self.echo.set(&p);
+                if self.fx_idle {
+                    self.echo.snap();
+                }
+            }
             Cmd::SetFadeCurve(c) => self.curve = c,
             Cmd::SetDuckRamp { secs } => self.duck_step = 1.0 / (secs.max(0.001) * rate),
             Cmd::Seek { key, secs } => {
@@ -523,6 +609,15 @@ impl Engine {
             }
             Cmd::SetTap(on) => self.tap = on,
         }
+    }
+
+    /// Silence the FX buses at once and stop processing them until a send feeds them again.
+    fn clear_fx(&mut self) {
+        self.reverb.clear();
+        self.echo.clear();
+        self.fx_idle = true;
+        self.fx_quiet = 0;
+        self.fx_kill = None;
     }
 
     fn stop_where(&mut self, fade: bool, pred: impl Fn(&Voice) -> bool) {

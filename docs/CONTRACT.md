@@ -49,6 +49,9 @@ pub struct KeyParams {
     pub keymode: Keymode, pub shift_keymode: Keymode,
     pub priority: Priority, pub choke_group: Option<u32>, pub duck_percent: f32,
     pub limit_one_play: bool,
+    pub rand_pitch: f32, pub rand_gain_db: f32,
+    pub lowpass_hz: f32, pub highpass_hz: f32,  // 0 = off
+    pub reverb: f32, pub echo: f32,             // sends to the shared FX buses, 0..=1
 }
 impl Default for KeyParams // gain 1, pan 0, speed 0, start 0, end None, fades 0, false, Sustain, Kill, Normal, None, 0, false
 
@@ -63,6 +66,7 @@ pub enum Cmd {
     ResetLimitOnePlay,
     SetMaster { gain: f32 },
     SetLimiter(LimiterParams),
+    SetFx(FxParams),                                 // shared buses: reverb_size, reverb_damp, echo_secs (<=2), echo_feedback (<=0.9)
     SetFadeCurve(FadeCurve),                         // Linear | Exponential
     SetDuckRamp { secs: f32 },
     Seek { key: KeyId, secs: f64 },                  // newest voice of key
@@ -135,7 +139,7 @@ assign_files(bank, key, paths: Vec<String>)     // fills key, then following key
 update_key(bank, key, patch: serde_json::Value) // shallow-merge into KeySlot
 clear_key(bank, key)
 move_key(from_bank, from_key, to_bank, to_key, copy: bool)   // swap if target occupied and !copy
-set_global(patch)                                // masterVolume, limiter, …
+set_global(patch)                                // masterVolume, limiter, reverbSize, reverbDamp, echoSecs, echoFeedback (flat: the merge is one level deep)
 add_bank(name) rename_bank(idx, name) remove_bank(idx) set_active_bank(idx)
 press_key(key, shift) release_key(key)           // mouse/touch triggers, same path as keyboard
 stop_all(fade) stop_normal(fade) panic() reset_limit_one_play()
@@ -148,6 +152,8 @@ toggle_output_recording() -> Option<String>      // returns saved file path when
 midi_list_inputs() -> Vec<String>  midi_learn_note(bank, key)  midi_learn_cc(rule_index)
 open_in_editor(bank, key)  reload_sound(bank, key)  export_selection_wav(bank, key, path)
 reveal_in_explorer(path)
+check_update() -> Option<{ version, notes }>    // tauri.conf endpoints (GH, then jsDelivr mirror); SSC_UPDATE_URL overrides
+install_update()                                 // Err("busy") while a sound plays; on success Windows exits the app
 ```
 `AppState = { keymap: Keymap, path: Option<String>, dirty: bool, prefs: Prefs, canUndo, canRedo,
 missing: Vec<String> /* files not found */, recording: { input: bool, output: bool }, layout: "us"|"th"|… }`
@@ -159,6 +165,7 @@ missing: Vec<String> /* files not found */, recording: { input: bool, output: bo
 - `meter` → `{ l, r }` at ~30 Hz
 - `key-down` / `key-up` → `{ key }` from the hook (for the glow; UI never handles keyboard triggers)
 - `toast` → `{ level: "info"|"warn"|"error", text }`
+- `update-progress` → `{ done, total? }` bytes while an update downloads
 
 ## E. Keymap JSON (`.sscmap`) — see SPEC §3. Key names in JSON are hex scan codes as strings
 (`"0x1E"`, `"0x02"`, `"0x11C"`): uppercase, at least two hex digits, exactly as `key_name()` and
@@ -169,4 +176,5 @@ the UI `hex()` spell them; older files with `"0x2"` are re-spelled on load. `Key
 fadeCurve: "linear", duckRamp: 0.15, loudnessTarget: -16, backgroundInput: false,
 backgroundCombo: null|"ctrl"|"alt"|"ctrl+alt", minimizeToTray: true, spacePause: false,
 view: "keyboard"|"pad", keySize: 1.0, collapsed: { nav: false, numpad: false },
-recentFiles: [], keepAwake: true, midiNoteChannel: 0, midiCcChannel: 0 }`
+recentFiles: [], keepAwake: true, midiNoteChannel: 0, midiCcChannel: 0,
+checkUpdates: true, skippedVersion: null|string }`

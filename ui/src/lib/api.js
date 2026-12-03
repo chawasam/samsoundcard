@@ -30,6 +30,12 @@ export function call(cmd, args) {
   })
 }
 
+/** Like `call`, but no automatic error toast: for callers that must stay silent on failure
+ *  (the start-up update check while offline) or show their own message. */
+export function callQuiet(cmd, args) {
+  return isTauri ? invoke(cmd, args) : mock.call(cmd, args)
+}
+
 /** Restart SamSoundCard as Administrator (UAC) after dealing with unsaved changes.
  *  Needed when the live app (TikTok LIVE Studio) runs elevated: Windows keeps its keys from us. */
 export async function relaunchAsAdmin() {

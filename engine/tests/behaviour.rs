@@ -565,3 +565,127 @@ fn loop_with_start_at_end_does_not_read_past_sample() {
     r.run(100);
     assert_eq!(r.started(), 2);
 }
+fn click() -> Arc<Sample> {
+    tone(0.01, 0.5)
+}
+
+#[test]
+fn zero_sends_are_bit_identical() {
+    let mut plain = Rig::new();
+    plain.slot(1, tone(1.0, 0.5), KeyParams::default());
+    plain.press(1);
+    plain.run(50);
+    let base = plain.last.clone();
+
+    let mut fx = Rig::new();
+    fx.cmd(Cmd::SetFx(FxParams { reverb_size: 1.0, echo_secs: 0.02, echo_feedback: 0.9, ..FxParams::default() }));
+    fx.slot(1, tone(1.0, 0.5), KeyParams { reverb: 0.0, echo: 0.0, ..KeyParams::default() });
+    fx.press(1);
+    fx.run(50);
+    assert_eq!(base, fx.last);
+}
+
+#[test]
+fn reverb_rings_after_the_sound_ends() {
+    let mut r = Rig::new();
+    r.slot(1, click(), KeyParams { reverb: 1.0, ..KeyParams::default() });
+    r.press(1);
+    r.run(200);
+    assert_eq!(r.ended(), 1);
+    assert!(r.level() > 0.001, "tail {}", r.level());
+}
+
+#[test]
+fn echo_repeats_at_the_set_delay() {
+    let mut r = Rig::new();
+    r.cmd(Cmd::SetFx(FxParams { echo_secs: 0.1, echo_feedback: 0.0, ..FxParams::default() }));
+    r.slot(1, click(), KeyParams { echo: 1.0, ..KeyParams::default() });
+    r.press(1);
+    r.run(50);
+    assert!(r.level() < 1e-6, "gap {}", r.level());
+    r.run(60); // 100..110 ms: the repeat
+    assert!(r.level() > 0.3, "repeat {}", r.level());
+    r.run(100); // no feedback: one repeat only
+    assert!(r.level() < 1e-6, "after {}", r.level());
+}
+
+#[test]
+fn max_feedback_echo_dies_out() {
+    let mut r = Rig::new();
+    r.cmd(Cmd::SetFx(FxParams { echo_secs: 0.05, echo_feedback: 5.0, ..FxParams::default() }));
+    r.slot(1, click(), KeyParams { echo: 1.0, reverb: 1.0, ..KeyParams::default() });
+    r.press(1);
+    let mut peak = 0.0f32;
+    for _ in 0..1000 {
+        r.run(10);
+        peak = peak.max(r.level());
+    }
+    assert!(peak <= 1.0, "peak {}", peak);
+    assert!(r.level() < 1e-4, "still {}", r.level());
+}
+
+#[test]
+fn panic_silences_tails_at_once() {
+    let mut r = Rig::new();
+    r.cmd(Cmd::SetFx(FxParams { echo_secs: 0.05, echo_feedback: 0.8, ..FxParams::default() }));
+    r.slot(1, click(), KeyParams { reverb: 1.0, echo: 1.0, ..KeyParams::default() });
+    r.press(1);
+    r.run(100);
+    assert!(r.level() > 0.001);
+    r.cmd(Cmd::Panic);
+    r.run(10);
+    assert_eq!(r.level(), 0.0);
+}
+
+#[test]
+fn hard_stop_all_ramps_tails_out() {
+    let mut r = Rig::new();
+    r.cmd(Cmd::SetFx(FxParams { echo_secs: 0.05, echo_feedback: 0.8, ..FxParams::default() }));
+    r.slot(1, click(), KeyParams { reverb: 1.0, echo: 1.0, ..KeyParams::default() });
+    r.press(1);
+    r.run(100);
+    r.cmd(Cmd::StopAll { fade: false });
+    r.run(10);
+    let mid = r.level();
+    assert!(mid > 0.0, "ramp, not a cut");
+    r.run(30);
+    assert_eq!(r.level(), 0.0);
+}
+
+#[test]
+fn fx_goes_idle_to_true_zero() {
+    let mut r = Rig::new();
+    r.cmd(Cmd::SetFx(FxParams { reverb_size: 1.0, echo_secs: 2.0, echo_feedback: 0.5, ..FxParams::default() }));
+    r.slot(1, click(), KeyParams { reverb: 1.0, echo: 1.0, ..KeyParams::default() });
+    r.press(1);
+    r.run(60_000);
+    assert!(r.last.iter().all(|&s| s == 0.0));
+}
+
+#[test]
+fn many_voices_with_fx_stay_bounded() {
+    let mut r = Rig::new();
+    for k in 0..64u16 {
+        r.slot(k, sine(200.0 + k as f32 * 37.0, 0.5, 0.2), KeyParams { reverb: 1.0, echo: 1.0, ..KeyParams::default() });
+        r.press(k);
+    }
+    for _ in 0..100 {
+        r.run(10);
+        assert!(r.last.iter().all(|s| s.is_finite() && s.abs() <= 1.0));
+    }
+}
+
+#[test]
+fn stop_all_keeps_the_tail_of_a_surviving_highest_voice() {
+    // 50 ms of sound, then silence: the voice lives on, so its reverb tail is all we hear.
+    let frames = 5 * RATE as usize;
+    let mut data = vec![0.0f32; frames * 2];
+    data[..(RATE as usize / 20) * 2].fill(0.5);
+    let mut r = Rig::new();
+    r.slot(2, Arc::new(Sample::from_interleaved(data, RATE)), KeyParams { priority: Priority::Highest, reverb: 1.0, ..KeyParams::default() });
+    r.press(2);
+    r.run(100);
+    r.cmd(Cmd::StopAll { fade: false });
+    r.run(40);
+    assert!(r.level() > 0.001, "tail cut: {}", r.level());
+}

@@ -98,6 +98,61 @@ function LogSlider({ label, value, min, max, display, onChange }) {
   )
 }
 
+function setGlobal(patch) {
+  call('set_global', { patch })
+}
+
+/** Settings of the reverb and echo every key shares; each key only sets how much it sends. */
+function SharedFx({ global }) {
+  const size = global.reverbSize ?? 0.7
+  const damp = global.reverbDamp ?? 0.5
+  const echoSecs = global.echoSecs ?? 0.35
+  const feedback = global.echoFeedback ?? 0.35
+  return (
+    <details className="rounded-md border border-zinc-300/70 px-2.5 py-1.5 dark:border-zinc-800">
+      <summary className="cursor-pointer text-[length:calc(11px*var(--ts))] text-zinc-500">{t('panel.fxShared')}</summary>
+      <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2">
+        <Slider
+          label={t('panel.reverbSize')}
+          value={Math.round(size * 100)}
+          min={0}
+          max={100}
+          step={1}
+          display={Math.round(size * 100) + '%'}
+          onChange={(value) => setGlobal({ reverbSize: value / 100 })}
+        />
+        <Slider
+          label={t('panel.reverbDamp')}
+          value={Math.round(damp * 100)}
+          min={0}
+          max={100}
+          step={1}
+          display={Math.round(damp * 100) + '%'}
+          onChange={(value) => setGlobal({ reverbDamp: value / 100 })}
+        />
+        <Slider
+          label={t('panel.echoTime')}
+          value={Math.round(echoSecs * 1000)}
+          min={20}
+          max={2000}
+          step={10}
+          display={Math.round(echoSecs * 1000) + ' ms'}
+          onChange={(value) => setGlobal({ echoSecs: value / 1000 })}
+        />
+        <Slider
+          label={t('panel.echoFeedback')}
+          value={Math.round(feedback * 100)}
+          min={0}
+          max={90}
+          step={1}
+          display={Math.round(feedback * 100) + '%'}
+          onChange={(value) => setGlobal({ echoFeedback: value / 100 })}
+        />
+      </div>
+    </details>
+  )
+}
+
 function Check({ label, checked, title, onChange }) {
   return (
     <label className="flex items-center gap-2 text-[length:calc(11px*var(--ts))] text-zinc-700 dark:text-zinc-300" title={title}>
@@ -498,6 +553,24 @@ export default function KeyPanel({ state, selected, play }) {
             onChange={(value) => sendPatch({ highpassHz: value })}
           />
           <Slider
+            label={t('panel.reverb')}
+            value={Math.round((slot.reverb || 0) * 100)}
+            min={0}
+            max={100}
+            step={1}
+            display={slot.reverb > 0 ? Math.round(slot.reverb * 100) + '%' : t('panel.off')}
+            onChange={(value) => sendPatch({ reverb: value / 100 })}
+          />
+          <Slider
+            label={t('panel.echo')}
+            value={Math.round((slot.echo || 0) * 100)}
+            min={0}
+            max={100}
+            step={1}
+            display={slot.echo > 0 ? Math.round(slot.echo * 100) + '%' : t('panel.off')}
+            onChange={(value) => sendPatch({ echo: value / 100 })}
+          />
+          <Slider
             label={t('panel.fadeIn')}
             value={slot.fadeIn}
             min={0}
@@ -516,6 +589,7 @@ export default function KeyPanel({ state, selected, play }) {
             onChange={(value) => sendPatch({ fadeOut: value })}
           />
               </div>
+        <SharedFx global={state.keymap.global} />
         <div className="grid grid-cols-2 gap-x-3 gap-y-1">
           <Check label={t('panel.loop')} checked={slot.loop} onChange={(value) => commitPatch({ loop: value })} />
           <Check

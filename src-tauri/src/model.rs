@@ -62,6 +62,11 @@ pub struct Global {
     pub limiter: Limiter,
     #[serde(rename = "midiCC")]
     pub midi_cc: Vec<MidiCcRule>,
+    // Shared FX buses. Flat fields, not a nested object: `set_global` merges one level deep.
+    pub reverb_size: f32,
+    pub reverb_damp: f32,
+    pub echo_secs: f32,
+    pub echo_feedback: f32,
 }
 
 impl Default for Global {
@@ -70,6 +75,21 @@ impl Default for Global {
             master_volume: 1.0,
             limiter: Limiter::default(),
             midi_cc: Vec::new(),
+            reverb_size: engine::FxParams::default().reverb_size,
+            reverb_damp: engine::FxParams::default().reverb_damp,
+            echo_secs: engine::FxParams::default().echo_secs,
+            echo_feedback: engine::FxParams::default().echo_feedback,
+        }
+    }
+}
+
+impl Global {
+    pub fn fx(&self) -> engine::FxParams {
+        engine::FxParams {
+            reverb_size: self.reverb_size,
+            reverb_damp: self.reverb_damp,
+            echo_secs: self.echo_secs,
+            echo_feedback: self.echo_feedback,
         }
     }
 }
@@ -163,6 +183,10 @@ pub struct KeySlot {
     pub lowpass_hz: f32,
     #[serde(default)]
     pub highpass_hz: f32,
+    /// Send to the shared reverb bus, 0..1.
+    pub reverb: f32,
+    /// Send to the shared echo bus, 0..1.
+    pub echo: f32,
     pub midi: Option<MidiNote>,
     pub playlist: Option<Playlist>,
     pub color: Option<String>,
@@ -196,6 +220,8 @@ impl Default for KeySlot {
             rand_gain_db: 0.0,
             lowpass_hz: 0.0,
             highpass_hz: 0.0,
+            reverb: 0.0,
+            echo: 0.0,
             midi: None,
             playlist: None,
             color: None,
@@ -239,6 +265,8 @@ impl KeySlot {
             rand_gain_db: self.rand_gain_db,
             lowpass_hz: self.lowpass_hz,
             highpass_hz: self.highpass_hz,
+            reverb: self.reverb.clamp(0.0, 1.0),
+            echo: self.echo.clamp(0.0, 1.0),
         }
     }
 }
@@ -326,6 +354,10 @@ pub struct Prefs {
     pub accent: String,
     /// Text size multiplier (1.2 = Windows' own 14px body text).
     pub text_scale: f32,
+    /// Look for a new version on start (notify only, never installs by itself).
+    pub check_updates: bool,
+    /// The user chose "skip this version" for this one.
+    pub skipped_version: Option<String>,
 }
 
 impl Default for Prefs {
@@ -352,6 +384,8 @@ impl Default for Prefs {
             midi_cc_channel: 0,
             accent: "violet".into(),
             text_scale: 1.2,
+            check_updates: true,
+            skipped_version: None,
         }
     }
 }
@@ -461,6 +495,24 @@ pub fn block_from(key: u16) -> &'static [u16] {
 #[cfg(test)]
 mod layout_tests {
     use super::layout_order;
+
+    #[test]
+    fn keymap_without_fx_fields_loads_dry() {
+        let slot: super::KeySlot = serde_json::from_str(r#"{"file":"a.wav","volume":0.5}"#).unwrap();
+        assert_eq!((slot.reverb, slot.echo), (0.0, 0.0));
+        let p = slot.to_params(-16.0);
+        assert_eq!((p.reverb, p.echo), (0.0, 0.0));
+        let global: super::Global = serde_json::from_str(r#"{"masterVolume":2.0}"#).unwrap();
+        assert_eq!(global.master_volume, 2.0);
+        assert_eq!(global.fx(), engine::FxParams::default());
+    }
+
+    #[test]
+    fn fx_sends_are_clamped() {
+        let slot = super::KeySlot { reverb: 3.0, echo: -1.0, ..Default::default() };
+        let p = slot.to_params(-16.0);
+        assert_eq!((p.reverb, p.echo), (1.0, 0.0));
+    }
 
     #[test]
     fn key_name_is_padded_like_the_ui() {

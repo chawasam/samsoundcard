@@ -75,6 +75,12 @@ function makeSlot(file, label, color, lufs, duration) {
     chokeGroup: null,
     duckPercent: 0,
     limitOnePlay: false,
+    randPitch: 0,
+    randGainDb: 0,
+    lowpassHz: 0,
+    highpassHz: 0,
+    reverb: 0,
+    echo: 0,
     loudnessAuto: true,
     lufs,
     playlist: null,
@@ -94,6 +100,10 @@ function defaultGlobal() {
     activeBank: 0,
     outputDevice: null,
     midiCC: [],
+    reverbSize: 0.7,
+    reverbDamp: 0.5,
+    echoSecs: 0.35,
+    echoFeedback: 0.35,
   }
 }
 
@@ -528,6 +538,13 @@ const commands = {
     return ['Default (System)', 'Microphone (Realtek Audio)', 'Line In (USB)', 'CABLE Output (VB-Audio)']
   },
 
+  // The browser preview has no updater: always "up to date".
+  async check_update() {
+    return null
+  },
+  async install_update() {
+    throw new Error('no update')
+  },
   async set_prefs(args) {
     const patch = args.patch || {}
     if (patch.collapsed) {
