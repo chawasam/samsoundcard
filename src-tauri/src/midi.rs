@@ -277,7 +277,7 @@ fn apply_cc(
             if let Some(v) = scaled(&rule, value, 0.0, 1.0, core.keymap.global.master_volume as f64)
             {
                 core.keymap.global.master_volume = v as f32;
-                core.audio.send(engine::Cmd::SetMaster { gain: v as f32 });
+                core.audio.send(engine::Cmd::SetMaster { gain: core.keymap.global.master() });
                 changed = true;
             }
             continue;

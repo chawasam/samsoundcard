@@ -1,6 +1,6 @@
 [package]
 name = "samsoundcard"
-version = "0.1.7"
+version = "0.1.8"
 description = "SamSoundCard"
 authors = ["SamSoundCard"]
 edition = "2021"

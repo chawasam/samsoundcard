@@ -35,6 +35,11 @@ const MAX_MESSAGES_PER_SEC: u32 = 120;
 const IDLE: Duration = Duration::from_secs(10);
 /// Messages queued for one helper; a helper this far behind is disconnected.
 const QUEUE: usize = 256;
+/// A request the streamer neither approves nor refuses goes away, so strangers on the same
+/// Wi-Fi cannot keep the request slots full.
+const PENDING_LIMIT: Duration = Duration::from_secs(60);
+/// A bank switch rebuilds every key; it costs this many presses of the per-second budget.
+const BANK_COST: u32 = 6;
 
 #[derive(Default)]
 pub struct Remote(Mutex<Inner>);
@@ -273,7 +278,8 @@ pub fn remote_start(app: AppHandle) -> Result<Info, String> {
         let mut inner = remote.0.lock().map_err(|e| e.to_string())?;
         inner.stop = Some(stop_tx);
         inner.port = port;
-        inner.allow_banks = true;
+        // Off until the streamer allows it for this session.
+        inner.allow_banks = false;
         inner.tokens.clear();
         inner.last_view.clear();
     }
@@ -413,10 +419,22 @@ async fn ws(upgrade: WebSocketUpgrade, headers: HeaderMap, AxState(app): AxState
     // Only the helper page served here may connect, not a script on some other web page.
     let origin = headers.get(ORIGIN).and_then(|v| v.to_str().ok());
     let host = headers.get(HOST).and_then(|v| v.to_str().ok()).unwrap_or("");
-    if origin.is_some_and(|o| o.strip_prefix("http://") != Some(host)) {
+    if origin.is_some_and(|o| o.strip_prefix("http://") != Some(host)) || !host_is_address(host) {
         return StatusCode::FORBIDDEN.into_response();
     }
     upgrade.max_message_size(4096).max_frame_size(4096).on_upgrade(move |socket| helper(app, socket))
+}
+
+/// The helper is opened by IP (or localhost on this PC). A domain name here means DNS
+/// rebinding: a web page whose domain now resolves to this PC, which would pass the Origin
+/// check above because its Origin and Host match each other.
+fn host_is_address(host: &str) -> bool {
+    let name = match host.rsplit_once(':') {
+        Some((name, port)) if port.bytes().all(|b| b.is_ascii_digit()) => name,
+        _ => host,
+    };
+    let name = name.trim_start_matches('[').trim_end_matches(']');
+    name.eq_ignore_ascii_case("localhost") || name.parse::<std::net::IpAddr>().is_ok()
 }
 
 /// A send that gives up on a helper which stopped reading.
@@ -441,14 +459,25 @@ async fn helper(app: AppHandle, mut socket: WebSocket) {
     let mut named = false;
     let mut window = (Instant::now(), 0u32);
     let mut messages = (Instant::now(), 0u32);
+    let connected = Instant::now();
     loop {
+        if connected.elapsed() > PENDING_LIMIT && !is_approved(&app, id) {
+            break;
+        }
         // Silence only matters while a key is held: a dropped Wi-Fi often sends nothing, and the
         // held sound would ring on. An idle helper may stay silent (a hidden tab's pings slow down).
         // A connection that never says hello is closed too: it would hold a place unseen.
         let watch = !held.is_empty() || !named;
+        let pending = !is_approved(&app, id);
         tokio::select! {
             incoming = async {
-                if watch { tokio::time::timeout(IDLE, socket.recv()).await } else { Ok(socket.recv().await) }
+                if watch {
+                    tokio::time::timeout(IDLE, socket.recv()).await
+                } else if pending {
+                    tokio::time::timeout(PENDING_LIMIT, socket.recv()).await
+                } else {
+                    Ok(socket.recv().await)
+                }
             } => {
                 let Ok(incoming) = incoming else { break };
                 let Some(Ok(Message::Text(text))) = incoming else {
@@ -494,6 +523,12 @@ async fn helper(app: AppHandle, mut socket: WebSocket) {
     if removed {
         emit_info(&app);
     }
+}
+
+fn is_approved(app: &AppHandle, id: u32) -> bool {
+    let remote = app.state::<Remote>();
+    let inner = remote.0.lock().unwrap_or_else(|e| e.into_inner());
+    inner.clients.get(&id).is_some_and(|c| c.approved)
 }
 
 fn on_message(app: &AppHandle, id: u32, msg: &Value, held: &mut HashSet<u16>, window: &mut (Instant, u32)) -> Option<String> {
@@ -589,6 +624,13 @@ fn on_message(app: &AppHandle, id: u32, msg: &Value, held: &mut HashSet<u16>, wi
         }
         "bank" if allow_banks => {
             let idx = usize::try_from(msg.get("idx").and_then(Value::as_u64)?).ok()?;
+            if window.0.elapsed() >= Duration::from_secs(1) {
+                *window = (Instant::now(), 0);
+            }
+            if window.1 + BANK_COST > MAX_PRESSES_PER_SEC {
+                return None;
+            }
+            window.1 += BANK_COST;
             // Let go first: a key-up after the switch would release the other bank's slot.
             for key in held.drain() {
                 press(app, key, false, false);
@@ -612,4 +654,19 @@ fn press(app: &AppHandle, key: u16, down: bool, shift: bool) {
     let Ok(core) = state.lock() else { return };
     core.audio.handle_key(&core.keymap, core.prefs.loudness_target, key, down, shift);
     let _ = app.emit(if down { "key-down" } else { "key-up" }, json!({ "key": key, "remote": true }));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::host_is_address;
+
+    #[test]
+    fn only_addresses_pass_the_host_check() {
+        for ok in ["192.168.1.5:7777", "localhost:7777", "127.0.0.1", "[::1]:7777", "LOCALHOST:7778"] {
+            assert!(host_is_address(ok), "{ok}");
+        }
+        for bad in ["evil.com:7777", "evil.com", "", "192.168.1.5.nip.io:7777"] {
+            assert!(!host_is_address(bad), "{bad}");
+        }
+    }
 }

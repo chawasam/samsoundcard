@@ -2,6 +2,8 @@
 
 use crate::model::{parse_key, Keymap, KeySlot};
 use crate::recorder::OutputRecorder;
+
+static REVIVING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 use engine::{Cmd, Controller, Event, KeyParams, Sample};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -104,12 +106,10 @@ fn spawn_output(device: Option<String>, buffer: u32) -> Result<Spawned, String> 
 
 impl Inner {
     fn send(&self, cmd: Cmd) -> bool {
-        match self.ctrl.lock() {
-            Ok(mut guard) => match guard.as_mut() {
-                Some(ctrl) => ctrl.send(cmd),
-                None => false,
-            },
-            Err(_) => false,
+        let mut guard = self.ctrl.lock().unwrap_or_else(|e| e.into_inner());
+        match guard.as_mut() {
+            Some(ctrl) => ctrl.send(cmd),
+            None => false,
         }
     }
 
@@ -335,14 +335,15 @@ impl AudioService {
         if inner.lost.lock().ok().and_then(|l| l.as_ref().map(|f| f.load(Ordering::Relaxed))).unwrap_or(false) {
             return true;
         }
-        let follows_default = inner.want.lock().map(|w| w.0.is_none()).unwrap_or(false);
-        if follows_default {
-            if let Some(name) = engine::output::default_output_name() {
-                let opened = inner.opened.lock().map(|o| o.clone()).unwrap_or_default();
-                return !opened.is_empty() && name != opened;
-            }
+        let wanted = inner.want.lock().map(|w| w.0.clone()).unwrap_or(None);
+        let opened = inner.opened.lock().map(|o| o.clone()).unwrap_or_default();
+        match wanted {
+            None => engine::output::default_output_name().is_some_and(|name| !opened.is_empty() && name != opened),
+            // The chosen device was missing at the last rebuild (a USB interface or virtual
+            // cable that takes seconds to come back), so the stream fell back to the default.
+            // Move back as soon as it is listed again.
+            Some(name) => name != opened && engine::output::list_output_devices().contains(&name),
         }
-        false
     }
 
     pub fn rate(&self) -> u32 {
@@ -419,7 +420,7 @@ impl AudioService {
 
     /// Master volume, limiter and FX settings of the keymap.
     pub fn send_global(&self, global: &crate::model::Global) {
-        self.inner.send(Cmd::SetMaster { gain: global.master_volume });
+        self.inner.send(Cmd::SetMaster { gain: global.master() });
         self.inner.send(Cmd::SetLimiter(global.limiter.to_engine()));
         self.inner.send(Cmd::SetFx(global.fx()));
     }
@@ -809,6 +810,8 @@ fn pump_loop(inner: Arc<Inner>) {
     let mut keep = true;
     let mut progress: HashMap<(u16, u32), (f64, f64)> = HashMap::new();
     let mut playing: HashSet<(u16, u32)> = HashSet::new();
+    let mut tap: Vec<f32> = Vec::new();
+    let mut last_toast: Option<Instant> = None;
     let mut generation = inner.generation.load(Ordering::Relaxed);
     let mut last = Instant::now();
     let mut ticks = 0u32;
@@ -825,12 +828,18 @@ fn pump_loop(inner: Arc<Inner>) {
         if last_check.elapsed() >= Duration::from_secs(1) {
             last_check = Instant::now();
             ticks = ticks.wrapping_add(1);
-            if ticks % 3 == 0 {
-                crate::commands::revive_missing(&inner.app);
+            // Off the pump thread: checking a dead network or USB path can take seconds, and
+            // the pump must keep draining engine events and the recording tap meanwhile.
+            if ticks % 3 == 0 && !REVIVING.swap(true, Ordering::SeqCst) {
+                let app = inner.app.clone();
+                std::thread::spawn(move || {
+                    crate::commands::revive_missing(&app);
+                    REVIVING.store(false, Ordering::SeqCst);
+                });
             }
             if svc.needs_reconnect() {
                 let (device, buffer) = inner.want.lock().map(|w| w.clone()).unwrap_or((None, 256));
-                if svc.rebuild(device, buffer) {
+                if svc.rebuild(device.clone(), buffer) {
                     progress.clear();
                     playing.clear();
                     if let Some(state) = inner.app.try_state::<Mutex<crate::commands::AppCore>>() {
@@ -838,18 +847,40 @@ fn pump_loop(inner: Arc<Inner>) {
                             crate::commands::resync_engine(&core);
                         }
                     }
-                    let _ = inner.app.emit("toast", serde_json::json!({ "level": "warn", "key": "toast.audioReconnected" }));
+                    // A device that keeps dropping out (Bluetooth) must not flood the screen.
+                    if !last_toast.is_some_and(|t: Instant| t.elapsed() < Duration::from_secs(30)) {
+                        last_toast = Some(Instant::now());
+                        let opened = inner.opened.lock().map(|o| o.clone()).unwrap_or_default();
+                        let fell_back = device.as_ref().is_some_and(|d| *d != opened);
+                        let toast = if fell_back {
+                            serde_json::json!({ "level": "error", "key": "toast.audioFallback", "vars": { "device": opened }, "ms": 15000 })
+                        } else {
+                            serde_json::json!({ "level": "warn", "key": "toast.audioReconnected" })
+                        };
+                        let _ = inner.app.emit("toast", toast);
+                    }
                 }
             }
         }
         let mut events = Vec::new();
+        let recording = inner.output.lock().map(|o| o.is_some()).unwrap_or(false);
+        tap.clear();
         if let Ok(mut guard) = inner.ctrl.lock() {
             if let Some(ctrl) = guard.as_mut() {
                 ctrl.poll(|e| events.push(e));
                 ctrl.collect_garbage();
-                if let Ok(mut out) = inner.output.lock() {
-                    if let Some(rec) = out.as_mut() {
-                        ctrl.read_tap(|samples| rec.write(samples));
+                if recording {
+                    ctrl.read_tap(|samples| tap.extend_from_slice(samples));
+                }
+            }
+        }
+        // Disk writes happen outside the engine lock: a slow disk must not delay key presses.
+        if !tap.is_empty() {
+            if let Ok(mut out) = inner.output.lock() {
+                if let Some(rec) = out.as_mut() {
+                    rec.write(&tap);
+                    if let Some(e) = rec.take_error() {
+                        let _ = inner.app.emit("toast", serde_json::json!({ "level": "error", "key": "toast.recordFailed", "vars": { "error": e }, "ms": 20000 }));
                     }
                 }
             }

@@ -127,6 +127,11 @@ pub fn import(path: &Path) -> Result<Imported, String> {
         let mut slot = KeySlot::default();
         let file = Path::new(&filename);
         let mut resolved = if file.is_absolute() { file.to_path_buf() } else { base.join(file) };
+        // Checked before touching the disk: a shared keymap must not make Windows connect to a
+        // network share (and send the user's credentials) or point a key at a non-sound file.
+        if !crate::store::is_sound_path(&resolved.to_string_lossy()) {
+            continue;
+        }
         // A keymap copied to another PC keeps its old absolute paths; Soundplant then looks next to the keymap.
         if !resolved.exists() {
             if let Some(near) = file.file_name().map(|n| base.join(n)).filter(|p| p.exists()) {

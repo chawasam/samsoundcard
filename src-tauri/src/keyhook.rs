@@ -56,7 +56,9 @@ pub fn init(on_event: impl Fn(HookEvent) + Send + 'static) -> Result<(), String>
     if TX.get().is_some() {
         return Ok(());
     }
-    let (tx, rx) = sync_channel::<HookEvent>(64);
+    // Room for seconds of typing: the worker can wait on the app lock (a slow command, a
+    // first decode), and a dropped key-up would leave a hold-mode sound ringing.
+    let (tx, rx) = sync_channel::<HookEvent>(4096);
     let _ = TX.set(tx);
     std::thread::spawn(move || {
         while let Ok(ev) = rx.recv() {

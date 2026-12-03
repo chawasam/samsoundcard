@@ -50,27 +50,48 @@ fn timestamp() -> String {
     )
 }
 
+/// A WAV file stores its length in 32 bits, so it cannot pass 4 GiB (about 3 hours of
+/// 48 kHz stereo float). A long live recording continues in a new file before that.
+const PART_BYTES: u64 = 3_500_000_000;
+
 pub struct OutputRecorder {
     writer: Option<hound::WavWriter<BufWriter<File>>>,
     path: String,
     rate: u32,
+    stem: PathBuf,
+    part: u32,
+    bytes: u64,
+    part_bytes: u64,
+    error: Option<String>,
+    reported: bool,
+}
+
+fn wav_writer(path: &Path, rate: u32) -> Result<hound::WavWriter<BufWriter<File>>, String> {
+    let spec = hound::WavSpec {
+        channels: 2,
+        sample_rate: rate,
+        bits_per_sample: 32,
+        sample_format: hound::SampleFormat::Float,
+    };
+    hound::WavWriter::create(path, spec).map_err(|e| e.to_string())
 }
 
 impl OutputRecorder {
     pub fn create(dir: &Path, rate: u32) -> Result<Self, String> {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-        let path = dir.join(format!("output-{}.wav", timestamp()));
-        let spec = hound::WavSpec {
-            channels: 2,
-            sample_rate: rate,
-            bits_per_sample: 32,
-            sample_format: hound::SampleFormat::Float,
-        };
-        let writer = hound::WavWriter::create(&path, spec).map_err(|e| e.to_string())?;
+        let stem = dir.join(format!("output-{}", timestamp()));
+        let path = stem.with_extension("wav");
+        let writer = wav_writer(&path, rate)?;
         Ok(Self {
             writer: Some(writer),
             path: path.to_string_lossy().to_string(),
             rate,
+            stem,
+            part: 1,
+            bytes: 0,
+            part_bytes: PART_BYTES,
+            error: None,
+            reported: false,
         })
     }
 
@@ -82,13 +103,47 @@ impl OutputRecorder {
         std::path::Path::new(&self.path).parent().map(|p| p.to_path_buf()).unwrap_or_default()
     }
 
+    /// Append samples. The first failure (disk full, drive gone) stops the recording and is
+    /// reported once through `take_error`; the file keeps what was flushed before it.
     pub fn write(&mut self, samples: &[f32]) {
-        if let Some(w) = self.writer.as_mut() {
-            for s in samples {
-                let _ = w.write_sample(*s);
-            }
-            let _ = w.flush();
+        if self.error.is_some() {
+            return;
         }
+        if let Err(e) = self.try_write(samples) {
+            self.error = Some(e);
+            self.writer = None;
+        }
+    }
+
+    fn try_write(&mut self, samples: &[f32]) -> Result<(), String> {
+        let Some(w) = self.writer.as_mut() else { return Ok(()) };
+        for s in samples {
+            w.write_sample(*s).map_err(|e| e.to_string())?;
+        }
+        w.flush().map_err(|e| e.to_string())?;
+        self.bytes += samples.len() as u64 * 4;
+        if self.bytes >= self.part_bytes {
+            if let Some(w) = self.writer.take() {
+                w.finalize().map_err(|e| e.to_string())?;
+            }
+            self.part += 1;
+            let mut name = self.stem.as_os_str().to_os_string();
+            name.push(format!("-{}.wav", self.part));
+            let path = PathBuf::from(name);
+            self.writer = Some(wav_writer(&path, self.rate)?);
+            self.path = path.to_string_lossy().to_string();
+            self.bytes = 0;
+        }
+        Ok(())
+    }
+
+    /// The write error, once.
+    pub fn take_error(&mut self) -> Option<String> {
+        if self.reported {
+            return None;
+        }
+        self.reported = self.error.is_some();
+        self.error.clone()
     }
 
     pub fn finish(mut self) -> Result<String, String> {
@@ -376,4 +431,27 @@ fn write_trimmed(part: &Path, path: &Path, channels: u16, rate: u32) -> Result<(
         writer.write_sample(s).map_err(|e| e.to_string())?;
     }
     writer.finalize().map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_long_recording_continues_in_a_new_valid_file() {
+        let dir = std::env::temp_dir().join(format!("ssc-rec-{}", std::process::id()));
+        let mut rec = OutputRecorder::create(&dir, 48_000).unwrap();
+        rec.part_bytes = 4000; // 500 stereo frames per file
+        for _ in 0..3 {
+            rec.write(&[0.25f32; 800]);
+        }
+        let last = rec.finish().unwrap();
+        assert!(last.ends_with("-2.wav"), "{last}");
+        let mut files: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).collect();
+        files.sort();
+        assert_eq!(files.len(), 2);
+        let total: u32 = files.iter().map(|f| hound::WavReader::open(f).unwrap().duration()).sum();
+        assert_eq!(total, 1200);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

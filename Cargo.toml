@@ -7,4 +7,5 @@ lto = true
 codegen-units = 1
 opt-level = 3
 strip = true
-panic = "abort"
+# unwind, not abort: a decoder panic on one bad file must fail that key, not end a live show.
+panic = "unwind"

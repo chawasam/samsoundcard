@@ -204,6 +204,10 @@ export default function App() {
   }
 
   useSubscribe('toast', pushToast)
+  // A .sscmap double-clicked while the app runs: same unsaved-changes prompt as File > Open.
+  useSubscribe('open-request', async (path) => {
+    if (await resolveUnsaved(stateRef.current)) call('open_keymap', { path })
+  })
 
   // The focused app runs as Administrator, so Windows keeps its keys from our hook.
   useSubscribe('elevated-focus', (event) =>

@@ -149,7 +149,9 @@ pub async fn save_with_sounds(app: AppHandle, state: State<'_, Mutex<AppCore>>, 
     let path = store::save_with_sounds(&keymap, Path::new(&dir))?;
     let mut core = state.lock().map_err(|e| e.to_string())?;
     core.path = Some(path);
-    core.dirty = false;
+    // Copying can take a while (OneDrive, big files); edits made meanwhile are not saved yet.
+    let unchanged = serde_json::to_string(&core.keymap).ok() == serde_json::to_string(&keymap).ok();
+    core.dirty = !unchanged;
     emit_state(&app, &core);
     Ok(())
 }

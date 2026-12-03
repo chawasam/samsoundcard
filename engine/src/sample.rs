@@ -64,7 +64,20 @@ fn measure_lufs(data: &[f32], rate: u32) -> Option<f64> {
 }
 
 /// Decode any supported file to interleaved stereo at `target_rate`.
+/// Longest sound a key can hold. Decoded audio lives in RAM (48 kHz stereo f32 is ~23 MB a
+/// minute); an hour-long stream recording would need GBs and could take the app down.
+pub const MAX_DECODE_SECS: u64 = 30 * 60;
+
+/// Decode a whole file into RAM at `target_rate`. A malformed file that makes the decoder
+/// panic becomes an error for that one key instead of taking the app down.
 pub fn decode_file(path: &Path, target_rate: u32) -> Result<Sample, String> {
+    std::panic::catch_unwind(|| decode(path, target_rate)).unwrap_or_else(|_| {
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        Err(format!("{name}: unreadable file"))
+    })
+}
+
+fn decode(path: &Path, target_rate: u32) -> Result<Sample, String> {
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let err = |e: &dyn std::fmt::Display| format!("{name}: {e}");
 
@@ -108,6 +121,9 @@ pub fn decode_file(path: &Path, target_rate: u32) -> Result<Sample, String> {
         };
         let spec = *decoded.spec();
         src_rate = spec.rate;
+        if !(8_000..=384_000).contains(&src_rate) {
+            return Err(err(&format!("unsupported sample rate {src_rate}")));
+        }
         let ch = spec.channels.count().max(1);
         let need = decoded.capacity() as u64;
         if buf.as_ref().is_none_or(|b| b.capacity() < need as usize * ch) {
@@ -116,6 +132,9 @@ pub fn decode_file(path: &Path, target_rate: u32) -> Result<Sample, String> {
         let b = buf.as_mut().unwrap();
         b.copy_interleaved_ref(decoded);
         push_stereo(&mut stereo, b.samples(), ch);
+        if stereo.len() as u64 / 2 > MAX_DECODE_SECS * src_rate as u64 {
+            return Err(err(&format!("longer than {} minutes", MAX_DECODE_SECS / 60)));
+        }
     }
     if stereo.is_empty() {
         return Err(err(&"no audio decoded"));

@@ -49,6 +49,7 @@ fn setup(app: &mut tauri::App) -> Result<(), String> {
         prefs.background_input = false;
     }
     let arg = std::env::args().nth(1).filter(|a| a.ends_with(".sscmap"));
+    let launched_with_file = arg.is_some();
     let recent = prefs
         .recent_files
         .first()
@@ -57,20 +58,47 @@ fn setup(app: &mut tauri::App) -> Result<(), String> {
     let mut keymap = Keymap::default();
     let mut path = None;
     let mut missing = Vec::new();
+    let mut dirty = false;
     if let Some(file) = arg.or(recent) {
-        if let Ok((map, miss)) = read_keymap(Path::new(&file), &mut prefs) {
+        let file = Path::new(&file);
+        // An unreadable keymap falls back to the copy kept by the last save; it opens as
+        // unsaved so the next save repairs the file.
+        let loaded = read_keymap(file, &mut prefs)
+            .map(|r| (r, false))
+            .or_else(|_| read_keymap(&file.with_extension("sscmap.bak"), &mut prefs).map(|r| (r, true)));
+        if let Ok(((map, miss), from_backup)) = loaded {
             keymap = map;
-            path = Some(store::plain(Path::new(&file)));
+            path = Some(store::plain(file));
             missing = miss;
+            dirty = from_backup;
+        }
+        if dirty {
+            prefs.recent_files.retain(|p| !p.ends_with(".bak"));
+            store::push_recent(&mut prefs, &file.to_string_lossy());
         }
     }
+    // The last session ended without a normal exit while it had unsaved changes: bring them
+    // back, still unsaved, instead of the last saved file.
+    let recovered = !extra && !launched_with_file && {
+        match store::take_recovery(&config_dir) {
+            Some((map, from)) => {
+                keymap = map;
+                let dir = from.as_deref().and_then(Path::parent).unwrap_or(&config_dir).to_path_buf();
+                missing = store::resolve_missing(&mut keymap, &dir, &dir);
+                path = from;
+                dirty = true;
+                true
+            }
+            None => false,
+        }
+    };
     let enabled = prefs.background_input;
     let combo = prefs.background_combo.clone();
     let thai = prefs.language == "th";
     let core = AppCore {
         keymap,
         path,
-        dirty: false,
+        dirty,
         prefs,
         undo: undo::UndoStack::new(),
         audio,
@@ -88,6 +116,17 @@ fn setup(app: &mut tauri::App) -> Result<(), String> {
             commands::resync_engine(&core);
             let _ = handle.emit("state", core.snapshot());
         };
+    }
+    if !extra {
+        autosave(handle.clone());
+    }
+    if recovered {
+        let handle = handle.clone();
+        std::thread::spawn(move || {
+            // After the window has loaded and listens for toasts.
+            std::thread::sleep(std::time::Duration::from_secs(4));
+            let _ = handle.emit("toast", serde_json::json!({ "level": "warn", "key": "toast.recovered", "ms": 12000 }));
+        });
     }
 
     let show_label = if thai { "แสดงหน้าต่าง" } else { "Show window" };
@@ -172,10 +211,8 @@ fn on_hook(app: &AppHandle, ev: HookEvent) {
         Some(s) => s,
         None => return,
     };
-    let mut core = match state.lock() {
-        Ok(c) => c,
-        Err(_) => return,
-    };
+    // A panic elsewhere while holding the lock must not leave every key dead for the show.
+    let mut core = state.lock().unwrap_or_else(|e| e.into_inner());
     match ev {
         HookEvent::Key { key, down, shift } => {
             let target = core.prefs.loudness_target;
@@ -208,22 +245,35 @@ fn on_hook(app: &AppHandle, ev: HookEvent) {
     }
 }
 
-fn open_second(app: &AppHandle, file: &str) {
-    let state = match app.try_state::<Mutex<AppCore>>() {
-        Some(s) => s,
-        None => return,
-    };
-    if let Ok(mut core) = state.lock() {
-        if let Ok(map) = store::load_keymap(Path::new(file)) {
-            core.undo.clear();
-            core.keymap = map;
-            core.path = Some(store::plain(Path::new(file)));
-            core.dirty = false;
-            let (m, target) = (core.keymap.clone(), core.prefs.loudness_target);
-            core.audio.sync_bank(&m, target);
-            let _ = app.emit("state", core.snapshot());
+/// Every 30 s: unsaved changes go to the recovery file; once saved (or discarded) it goes away.
+fn autosave(app: AppHandle) {
+    std::thread::spawn(move || {
+        let mut last = String::new();
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(30));
+            let Some(state) = app.try_state::<Mutex<AppCore>>() else { continue };
+            let (dirty, keymap, path, dir) = {
+                let core = state.lock().unwrap_or_else(|e| e.into_inner());
+                (core.dirty, core.keymap.clone(), core.path.clone(), core.config_dir.clone())
+            };
+            if !dirty {
+                if !last.is_empty() {
+                    store::clear_recovery(&dir);
+                    last.clear();
+                }
+                continue;
+            }
+            let now = serde_json::to_string(&keymap).unwrap_or_default();
+            if now != last && store::write_recovery(&dir, &keymap, path.as_deref()).is_ok() {
+                last = now;
+            }
         }
-    };
+    });
+}
+
+fn open_second(app: &AppHandle, file: &str) {
+    // The UI asks about unsaved changes first, then opens it like File > Open.
+    let _ = app.emit("open-request", file);
 }
 
 pub(crate) fn is_extra_window() -> bool {
@@ -324,6 +374,14 @@ fn main() {
             remote::remote_kick,
             remote::remote_allow_banks
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running SamSoundCard");
+        .build(tauri::generate_context!())
+        .expect("error while running SamSoundCard")
+        .run(|app, event| {
+            // A normal exit, whatever the user chose about unsaved changes: nothing to recover.
+            if matches!(event, tauri::RunEvent::Exit) && !is_extra_window() {
+                if let Ok(dir) = app.path().app_config_dir() {
+                    store::clear_recovery(&dir);
+                }
+            }
+        });
 }

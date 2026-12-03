@@ -84,12 +84,16 @@ impl Default for Global {
 }
 
 impl Global {
+    pub fn master(&self) -> f32 {
+        bounded(self.master_volume, 0.0, 4.0, 1.0)
+    }
+
     pub fn fx(&self) -> engine::FxParams {
         engine::FxParams {
-            reverb_size: self.reverb_size,
-            reverb_damp: self.reverb_damp,
-            echo_secs: self.echo_secs,
-            echo_feedback: self.echo_feedback,
+            reverb_size: bounded(self.reverb_size, 0.0, 1.0, 0.7),
+            reverb_damp: bounded(self.reverb_damp, 0.0, 1.0, 0.5),
+            echo_secs: bounded(self.echo_secs, 0.01, engine::dsp::ECHO_MAX_SECS, 0.35),
+            echo_feedback: bounded(self.echo_feedback, 0.0, engine::dsp::ECHO_MAX_FEEDBACK, 0.35),
         }
     }
 }
@@ -124,13 +128,13 @@ impl Limiter {
     pub fn to_engine(&self) -> engine::LimiterParams {
         engine::LimiterParams {
             on: self.on,
-            threshold_db: self.threshold_db,
-            ratio: self.ratio,
-            attack: self.attack,
-            release: self.release,
-            knee_db: self.knee_db,
+            threshold_db: bounded(self.threshold_db, -60.0, 0.0, -1.0),
+            ratio: bounded(self.ratio, 1.0, 100.0, 4.0),
+            attack: bounded(self.attack, 0.0001, 1.0, 0.003),
+            release: bounded(self.release, 0.001, 5.0, 0.1),
+            knee_db: bounded(self.knee_db, 0.0, 24.0, 0.0),
             // makeup is a linear gain; old keymaps saved 0.0, which meant "none", not silence.
-            makeup: if self.makeup > 0.0 { self.makeup } else { 1.0 },
+            makeup: if self.makeup > 0.0 { bounded(self.makeup, 0.0, 16.0, 1.0) } else { 1.0 },
         }
     }
 }
@@ -239,32 +243,42 @@ pub fn loudness_gain(loudness_target: f64, lufs: f64) -> f32 {
     10f64.powf((loudness_target - lufs) / 20.0).min(max) as f32
 }
 
+/// A keymap file can hold any number: NaN or infinity reaching the engine would poison the
+/// limiter and FX state and silence everything until restart. Bounds are wider than the UI's.
+fn bounded(v: f32, lo: f32, hi: f32, default: f32) -> f32 {
+    if v.is_finite() { v.clamp(lo, hi) } else { default }
+}
+
+fn bounded64(v: f64, lo: f64, hi: f64, default: f64) -> f64 {
+    if v.is_finite() { v.clamp(lo, hi) } else { default }
+}
+
 impl KeySlot {
     pub fn to_params(&self, loudness_target: f64) -> KeyParams {
-        let mut gain = self.volume;
+        let mut gain = bounded(self.volume, 0.0, 4.0, 1.0);
         if let (Some(lufs), true) = (self.lufs, self.loudness_auto) {
             gain *= loudness_gain(loudness_target, lufs);
         }
         KeyParams {
             gain,
-            pan: self.pan,
-            speed: self.speed,
-            start: self.start,
-            end: self.end,
-            fade_in: self.fade_in,
-            fade_out: self.fade_out,
+            pan: bounded(self.pan, -1.0, 1.0, 0.0),
+            speed: bounded(self.speed, -48.0, 48.0, 0.0),
+            start: bounded64(self.start, 0.0, f64::MAX, 0.0),
+            end: self.end.filter(|e| e.is_finite() && *e >= 0.0),
+            fade_in: bounded(self.fade_in, 0.0, 3600.0, 0.0),
+            fade_out: bounded(self.fade_out, 0.0, 3600.0, 0.0),
             fade_out_to_end: self.fade_out_to_end,
             looped: self.looped,
             keymode: self.keymode,
             shift_keymode: self.shift_keymode,
             priority: self.priority,
             choke_group: self.choke_group,
-            duck_percent: self.duck_percent,
+            duck_percent: bounded(self.duck_percent, 0.0, 100.0, 0.0),
             limit_one_play: self.limit_one_play,
-            rand_pitch: self.rand_pitch,
-            rand_gain_db: self.rand_gain_db,
-            lowpass_hz: self.lowpass_hz,
-            highpass_hz: self.highpass_hz,
+            rand_pitch: bounded(self.rand_pitch, 0.0, 24.0, 0.0),
+            rand_gain_db: bounded(self.rand_gain_db, 0.0, 24.0, 0.0),
+            lowpass_hz: bounded(self.lowpass_hz, 0.0, 24000.0, 0.0),
+            highpass_hz: bounded(self.highpass_hz, 0.0, 24000.0, 0.0),
             reverb: self.reverb.clamp(0.0, 1.0),
             echo: self.echo.clamp(0.0, 1.0),
         }
@@ -505,6 +519,20 @@ mod layout_tests {
         let global: super::Global = serde_json::from_str(r#"{"masterVolume":2.0}"#).unwrap();
         assert_eq!(global.master_volume, 2.0);
         assert_eq!(global.fx(), engine::FxParams::default());
+    }
+
+    #[test]
+    fn non_finite_numbers_never_reach_the_engine() {
+        let slot = super::KeySlot { volume: f32::INFINITY, speed: f32::INFINITY, pan: f32::NAN, fade_in: f32::NAN, ..super::KeySlot::default() };
+        let p = slot.to_params(-14.0);
+        for v in [p.gain, p.speed, p.pan, p.fade_in] {
+            assert!(v.is_finite(), "{v}");
+        }
+        let mut global = super::Global { master_volume: f32::INFINITY, echo_secs: f32::NAN, ..super::Global::default() };
+        global.limiter.ratio = f32::NAN;
+        assert!(global.master().is_finite());
+        assert!(global.fx().echo_secs.is_finite());
+        assert!(global.limiter.to_engine().ratio.is_finite());
     }
 
     #[test]
