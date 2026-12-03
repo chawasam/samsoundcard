@@ -17,7 +17,7 @@ export default function KeyboardGrid({
   countMap,
   missing,
   hovered,
-  keySize,
+  unfocused,
   collapsed,
   layout,
   onToggleBlock,
@@ -70,15 +70,14 @@ export default function KeyboardGrid({
   const headerH = 26
   const fitW = area.w > 0 ? (area.w - PAD * 2 - 4) / boardW : 48
   const fitH = area.h > 0 ? (area.h - headerH - PAD * 2 - 8) / BOARD_H : 48
-  // Never wider than the area: keySize only lowers the cap. In compact mode the window is the
-  // keyboard, so the keys simply follow the window size.
-  const unit = Math.max(26, Math.floor(Math.min(fitW, fitH, compact ? 200 : 96 * Math.min(1, keySize))))
+  // The keyboard fills the area: the keys follow the window size.
+  const unit = Math.max(26, Math.floor(Math.min(fitW, fitH, 200)))
   const gap = Math.max(3, Math.round(unit * 0.08))
 
   const caseW = boardW * unit + PAD * 2
   const caseH = BOARD_H * unit + PAD * 2
 
-  // Compact mode: fit the window to the keyboard when the mode starts (key size from the slider)
+  // Compact mode: fit the window to the keyboard when the mode starts (48 px keys)
   // and when a block opens or closes (key size kept). A window resize by the user only rescales.
   // The unit of the previous render: when a block opens, this render already measures the old
   // area against the new board width, so its own unit is too small to keep.
@@ -89,7 +88,7 @@ export default function KeyboardGrid({
       sizedOnce.current = false
       return
     }
-    const base = sizedOnce.current ? prevUnit.current : Math.round(48 * keySize)
+    const base = sizedOnce.current ? prevUnit.current : 48
     sizedOnce.current = true
     // Inverse of fitW/fitH above, plus the p-2 container (16 px) and its 24 px height allowance.
     onCompactSize(base * boardW + PAD * 2 + 4 + 16 + 1, base * BOARD_H + headerH + PAD * 2 + 8 + 24 + 1)
@@ -135,7 +134,7 @@ export default function KeyboardGrid({
       </div>
 
       <div
-        className="kb-case relative mx-auto rounded-2xl"
+        className={'kb-case relative mx-auto rounded-2xl' + (unfocused ? ' kb-unfocused' : '')}
         style={{ width: caseW, height: caseH, padding: PAD }}
       >
         <div className="relative" style={{ width: boardW * unit, height: BOARD_H * unit }}>

@@ -596,22 +596,6 @@ export default function Toolbar({ state, selected, onOpenPrefs, onOpenMidi, onOp
         ⤡ {t('compact.enter')}
       </button>
 
-      <div className="flex items-center gap-1.5">
-        <span className="text-[length:calc(10px*var(--ts))] uppercase tracking-wider text-zinc-500">{t('toolbar.keySize')}</span>
-        <input
-          type="range"
-          min="55"
-          max="145"
-          step="1"
-          value={Math.round((prefs.keySize || 1) * 100)}
-          onChange={(event) => call('set_prefs', { patch: { keySize: Number(event.target.value) / 100 } })}
-          className="h-1 w-20 cursor-pointer"
-        />
-        <span className="w-8 text-right text-[length:calc(10px*var(--ts))] tabular-nums text-zinc-500">
-          {Math.round((prefs.keySize || 1) * 100)}%
-        </span>
-      </div>
-
       <Divider />
 
       <TB onClick={() => call('undo')} disabled={!state.canUndo} title={t('toolbar.undo')}>

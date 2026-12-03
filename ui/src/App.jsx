@@ -89,6 +89,7 @@ export default function App() {
   const [meter, setMeter] = useState({ l: 0, r: 0 })
   const [toasts, setToasts] = useState([])
   const [hovered, setHovered] = useState(null)
+  const [focused, setFocused] = useState(() => document.hasFocus())
   const [prefsOpen, setPrefsOpen] = useState(false)
   const [midiOpen, setMidiOpen] = useState(false)
   const [channelsOpen, setChannelsOpen] = useState(true)
@@ -349,14 +350,20 @@ export default function App() {
     function onBlur() {
       held.forEach((key) => call('release_key', { key }))
       held.clear()
+      setFocused(false)
+    }
+    function onFocus() {
+      setFocused(true)
     }
     window.addEventListener('keydown', onKeyDown)
     window.addEventListener('keyup', onKeyUp)
     window.addEventListener('blur', onBlur)
+    window.addEventListener('focus', onFocus)
     return () => {
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('keyup', onKeyUp)
       window.removeEventListener('blur', onBlur)
+      window.removeEventListener('focus', onFocus)
     }
   }, [])
 
@@ -614,7 +621,7 @@ export default function App() {
           ) : (
             <KeyboardGrid
               {...gridProps}
-              keySize={prefs.keySize || 1}
+              unfocused={!focused && !prefs.backgroundInput}
               collapsed={prefs.collapsed || { nav: false, numpad: false }}
               onToggleBlock={toggleBlock}
               compact={compact}

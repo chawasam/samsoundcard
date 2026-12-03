@@ -139,6 +139,10 @@ html:not(.dark) .kb-case {
   background: linear-gradient(180deg, rgb(var(--gray-200)), rgb(var(--gray-400)));
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), 0 0 0 1px rgba(0, 0, 0, 0.15), 0 12px 28px rgba(0, 0, 0, 0.18);
 }
+/* The app lost focus: our window no longer gets the keys. */
+.kb-case.kb-unfocused {
+  outline: 3px solid rgb(239 68 68);
+}
 .kb-cap {
   box-shadow: inset 0 -4px 0 rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 2px 3px rgba(0, 0, 0, 0.45);
 }

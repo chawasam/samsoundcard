@@ -203,30 +203,12 @@ export const THEMES = {
     "bg": "0 0 0",
     "fg": "255 255 255",
     "white": "255 255 255"
-  },
-  "paper": {
-    "mode": "light",
-    "gray": {
-      "50": "246 237 211",
-      "100": "238 226 192",
-      "200": "225 210 168",
-      "300": "205 187 141",
-      "400": "154 136 98",
-      "500": "110 95 68",
-      "600": "84 72 52",
-      "700": "62 53 38",
-      "800": "43 36 26",
-      "900": "28 24 17",
-      "950": "16 13 9"
-    },
-    "bg": "238 226 192",
-    "fg": "28 24 17",
-    "white": "248 240 220"
   }
 }
 
 export function applyTheme(name) {
-  const theme = THEMES[name] || THEMES.dark
+  // "paper" was removed (too close to light): saved prefs that still name it get light.
+  const theme = THEMES[name] || (name === 'paper' ? THEMES.light : THEMES.dark)
   const root = document.documentElement
   for (const shade of Object.keys(theme.gray)) {
     root.style.setProperty(`--gray-${shade}`, theme.gray[shade])

@@ -252,7 +252,6 @@ function Remote() {
             countMap={NO_MAP}
             missing={NONE}
             hovered={null}
-            keySize={1}
             collapsed={{ nav: false, numpad: false }}
             layout="en"
             onToggleBlock={noop}

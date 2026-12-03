@@ -175,6 +175,6 @@ the UI `hex()` spell them; older files with `"0x2"` are re-spelled on load. `Key
 `{ language: "auto"|"th"|"en", theme: "dark"|"light", outputDevice: null|string, bufferFrames: 256,
 fadeCurve: "linear", duckRamp: 0.15, loudnessTarget: -16, backgroundInput: false,
 backgroundCombo: null|"ctrl"|"alt"|"ctrl+alt", minimizeToTray: true, spacePause: false,
-view: "keyboard"|"pad", keySize: 1.0, collapsed: { nav: false, numpad: false },
+view: "keyboard"|"pad", keySize: 1.0 (unused since the keyboard fills the window), collapsed: { nav: false, numpad: false },
 recentFiles: [], keepAwake: true, midiNoteChannel: 0, midiCcChannel: 0,
 checkUpdates: true, skippedVersion: null|string }`

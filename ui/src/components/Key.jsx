@@ -23,7 +23,7 @@ function fitText(text, width, height) {
   const plain = text.replace(THAI_MARKS, '')
   // Thai wraps between words on its own; a Latin word must not be split, so it has to fit one line.
   const longest = Math.max(0, ...plain.split(/\s+/).filter((word) => !THAI.test(word)).map((word) => word.length))
-  for (const size of [14, 13, 12, 11, 10, 9]) {
+  for (const size of [24, 22, 20, 18, 16, 14, 13, 12, 11, 10, 9]) {
     const lines = Math.max(1, Math.min(3, Math.floor(height / (size * 1.25))))
     const perLine = Math.max(1, Math.floor(width / (size * 0.6)))
     if (plain.length <= lines * perLine && longest <= perLine) return { size, lines }
