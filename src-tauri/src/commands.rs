@@ -723,10 +723,10 @@ pub async fn export_selection_wav(state: State<'_, Mutex<AppCore>>, bank: usize,
     };
     let mut writer = hound::WavWriter::create(&path, spec).map_err(|e| e.to_string())?;
     for frame in start..end {
-        let i = frame * 2;
-        if i + 1 < sample.data.len() {
-            writer.write_sample(sample.data[i]).map_err(|e| e.to_string())?;
-            writer.write_sample(sample.data[i + 1]).map_err(|e| e.to_string())?;
+        if frame < sample.frames {
+            let (l, r) = sample.frame(frame);
+            writer.write_sample(l).map_err(|e| e.to_string())?;
+            writer.write_sample(r).map_err(|e| e.to_string())?;
         }
     }
     writer.finalize().map_err(|e| e.to_string())?;

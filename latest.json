@@ -1,11 +1,11 @@
 {
-  "version": "0.1.9",
-  "notes": "คีย์บอร์ดขยายเต็มหน้าต่าง, กรอบแดงเตือนเมื่อโปรแกรมไม่ได้รับปุ่ม / Keyboard fills the window; a red frame shows when the app is not getting your keys",
-  "pub_date": "2026-12-03T15:03:12Z",
+  "version": "0.1.10",
+  "notes": "ใช้แรมน้อยลงมาก โหลดเสียงเร็วขึ้น / Much less memory, faster loading",
+  "pub_date": "2026-12-06T05:10:53Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRcXNpZWlzMk9nc09NbFNmQkRaRE5WN0F3ZklrUVI4c2cvWmpyMjNjOWZjcmlkNmhpRlFuNlpCSlg4bDFoRm84UUt4Q2VBcHNFcE5TUHlJcEpoMkxRRDBpbUtjSjhyWVFNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2MzEwMTc3CWZpbGU6U2FtU291bmRDYXJkXzAuMS45X3g2NC1zZXR1cC5leGUJdmVyc2lvbjowLjEuOQpVMjJHR0lXTmY1RXhKSmlJUFltd1FFd0Z1dXg3dHBENVVWQ1UwZlZIeTBsNHRkeG4yWGJaUDdQendHZTVNSHFtY1lzcHhsdHBlUUJGMkpqSGZrMENBdz09Cg==",
-      "url": "https://github.com/chawasam/samsoundcard/releases/download/v0.1.9/SamSoundCard_0.1.9_x64-setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRcXNpZWlzMk9nc05kS2RINE5GZXVSbVhyNDdMeEFpOXRTTWZIeWRjZ0Y0TXNEWnl0RUFzejArZEQ1clBXUmYxU2dxTWxCdTVZWFFXU0I3dCtCQjdIVUJIeDJ5OTE4Umc0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NTMzODQ1CWZpbGU6U2FtU291bmRDYXJkXzAuMS4xMF94NjQtc2V0dXAuZXhlCXZlcnNpb246MC4xLjEwCkhJdC90aW5aOVNPQVlDbEV1cE1BdllwZGNYc3dJQlBqdEFWSWFMZ05HTE5VNG1idVBRanBWZU5idXU0cHN6M0pzVnYwbmVZNDBRV0xMYTJIK01zR0JBPT0K",
+      "url": "https://github.com/chawasam/samsoundcard/releases/download/v0.1.10/SamSoundCard_0.1.10_x64-setup.exe"
     }
   }
 }

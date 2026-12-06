@@ -62,6 +62,8 @@ struct Inner {
     playlists: Mutex<HashMap<u16, PlRuntime>>,
     owner: Mutex<HashMap<u16, (u16, usize)>>,
     synced: Mutex<HashSet<u16>>,
+    /// Files the keymap needs cached: every bank's keys and each playlist's first item.
+    keep: Mutex<HashSet<PathBuf>>,
     pending: Arc<AtomicUsize>,
     // (file, bank, key) decodes in flight, and files that failed to decode (until Reload).
     decoding: Arc<Mutex<HashSet<(PathBuf, usize, u16)>>>,
@@ -115,6 +117,14 @@ impl Inner {
 
     fn get_sample(&self, path: &Path) -> Option<Arc<Sample>> {
         self.cache.lock().ok().and_then(|c| c.get(path).cloned())
+    }
+
+    /// After a shuffle: start with an item that is already decoded, so the press does not
+    /// decode a long file while the app lock is held. Only one item ahead is kept decoded.
+    fn cached_first(&self, items: &mut [PlItem]) {
+        if let Some(i) = items.iter().position(|it| self.get_sample(&it.file).is_some()) {
+            items.swap(0, i);
+        }
     }
 
     fn ensure_sample(&self, path: &Path) -> Result<Arc<Sample>, String> {
@@ -235,6 +245,7 @@ impl AudioService {
             rate: AtomicU32::new(48_000),
             output: Mutex::new(None),
             playlists: Mutex::new(HashMap::new()),
+            keep: Mutex::new(HashSet::new()),
             owner: Mutex::new(HashMap::new()),
             synced: Mutex::new(HashSet::new()),
             pending: Arc::new(AtomicUsize::new(0)),
@@ -413,6 +424,30 @@ impl AudioService {
         });
     }
 
+    /// Drop cached samples nothing needs any more: the keymap's files stay (bank switches stay
+    /// instant), playlist items only while they play or are next. A voice still playing keeps
+    /// its own reference, so this never cuts a sound.
+    fn trim_cache(&self) {
+        let mut keep = self.inner.keep.lock().map(|k| k.clone()).unwrap_or_default();
+        let playing: Vec<(u16, usize)> = self.inner.owner.lock().map(|o| o.values().copied().collect()).unwrap_or_default();
+        if let Ok(rts) = self.inner.playlists.lock() {
+            for (parent, rt) in rts.iter() {
+                let n = rt.items.len();
+                if n == 0 {
+                    continue;
+                }
+                keep.insert(rt.items[rt.next % n].file.clone());
+                for &(_, i) in playing.iter().filter(|(p, _)| p == parent) {
+                    keep.insert(rt.items[i % n].file.clone());
+                    keep.insert(rt.items[(i + 1) % n].file.clone());
+                }
+            }
+        }
+        if let Ok(mut c) = self.inner.cache.lock() {
+            c.retain(|path, _| keep.contains(path));
+        }
+    }
+
     /// Empty = not decoded yet (never zeros, which look like a real silent file).
     pub fn peaks(&self, path: &Path) -> Vec<[f32; 2]> {
         self.inner.get_sample(path).map(|s| s.peaks.clone()).unwrap_or_default()
@@ -429,6 +464,20 @@ impl AudioService {
     /// along so every path that loads a keymap (start, open, new, undo, import...) applies them.
     pub fn sync_bank(&self, keymap: &Keymap, target: f64) {
         self.send_global(&keymap.global);
+        let mut keep = HashSet::new();
+        for bank in &keymap.banks {
+            for slot in bank.keys.values() {
+                keep.extend(slot.file.as_ref().map(PathBuf::from));
+                if let Some(pl) = &slot.playlist {
+                    let n = if pl.mode == "simultaneous" { pl.items.len() } else { 1 };
+                    keep.extend(pl.items.iter().take(n).map(|i| PathBuf::from(&i.file)));
+                }
+            }
+        }
+        if let Ok(mut k) = self.inner.keep.lock() {
+            *k = keep;
+        }
+        self.trim_cache();
         let active = keymap.active_bank;
         let mut keys = HashSet::new();
         if let Some(bank) = keymap.bank(active) {
@@ -447,8 +496,11 @@ impl AudioService {
                 if let (true, Some(file)) = (sample.is_none() || slot.duration.is_none(), &slot.file) {
                     self.inner.request_decode(PathBuf::from(file), active, key);
                 }
+                // Only the first item: later items are decoded one ahead while the playlist runs
+                // (all of them only when they play together).
                 if let Some(pl) = &slot.playlist {
-                    for item in &pl.items {
+                    let n = if pl.mode == "simultaneous" { pl.items.len() } else { 1 };
+                    for item in pl.items.iter().take(n) {
                         self.prefetch(PathBuf::from(&item.file));
                     }
                 }
@@ -557,6 +609,7 @@ impl AudioService {
             return;
         }
         self.inner.send(Cmd::Press { key: vkey, shift: false });
+        let mut upcoming = None;
         if let Ok(mut rts) = self.inner.playlists.lock() {
             if let Some(rt) = rts.get_mut(&parent) {
                 rt.active.push(vkey);
@@ -565,10 +618,19 @@ impl AudioService {
                     // New round of a shuffled step playlist: new order.
                     if rt.next == 0 && rt.shuffle {
                         shuffle_items(&mut rt.items);
+                        self.inner.cached_first(&mut rt.items);
                     }
+                    upcoming = rt.items.get(rt.next).map(|i| i.file.clone());
+                } else if rt.mode == PlMode::Sequential {
+                    upcoming = rt.items.get((index + 1) % len.max(1)).map(|i| i.file.clone());
                 }
             }
         }
+        // Decode the next item while this one plays, and let finished ones go.
+        if let Some(file) = upcoming {
+            self.prefetch(file);
+        }
+        self.trim_cache();
     }
 
     fn start_playlist(&self, key: u16, slot: &KeySlot, target: f64) {
@@ -586,6 +648,7 @@ impl AudioService {
             .collect();
         if pl.shuffle {
             shuffle_items(&mut items);
+            self.inner.cached_first(&mut items);
         }
         if items.is_empty() {
             return;
@@ -720,11 +783,18 @@ impl AudioService {
     fn handle_ended(&self, vkey: u16) {
         let (parent, index) = match self.inner.owner.lock() {
             Ok(mut o) => match o.remove(&vkey) {
-                Some(v) => v,
+                Some(v) => {
+                    // The item is done: free its sample now, not when the vkey is next reused.
+                    // Sent before the owner lock is released, so a new item that reuses this
+                    // vkey always lands after it.
+                    self.inner.send(Cmd::SetSlot { key: vkey, sample: None, params: KeyParams::default() });
+                    v
+                }
                 None => return,
             },
             Err(_) => return,
         };
+        self.trim_cache();
         let (mode, looped, next, empty) = {
             let mut rts = match self.inner.playlists.lock() {
                 Ok(r) => r,
@@ -756,6 +826,7 @@ impl AudioService {
                 if let Some(rt) = rts.get_mut(&parent) {
                     if rt.shuffle {
                         shuffle_items(&mut rt.items);
+                        self.inner.cached_first(&mut rt.items);
                     }
                 }
             }

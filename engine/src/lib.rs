@@ -379,7 +379,6 @@ impl Engine {
                     continue;
                 }
                 let (start, end) = v.bounds();
-                let data = &v.sample.data;
                 let last = v.sample.frames - 1;
                 let i = (v.pos as usize).min(last);
                 let frac = (v.pos - i as f64) as f32;
@@ -391,8 +390,8 @@ impl Engine {
                     i
                 }
                 .min(last);
-                let (al, ar) = (data[i * 2], data[i * 2 + 1]);
-                let (bl, br) = (data[j * 2], data[j * 2 + 1]);
+                let (al, ar) = v.sample.frame(i);
+                let (bl, br) = v.sample.frame(j);
                 let mut sl = al + (bl - al) * frac;
                 let mut sr = ar + (br - ar) * frac;
                 if v.hp_coef.is_some() {

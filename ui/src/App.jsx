@@ -86,7 +86,6 @@ export default function App() {
   const [pressed, setPressed] = useState(() => new Set())
   const [voices, setVoices] = useState({})
   const [update, setUpdate] = useState(null)
-  const [meter, setMeter] = useState({ l: 0, r: 0 })
   const [toasts, setToasts] = useState([])
   const [hovered, setHovered] = useState(null)
   const [focused, setFocused] = useState(() => document.hasFocus())
@@ -153,8 +152,6 @@ export default function App() {
       return changed ? next : previous
     })
   })
-
-  useSubscribe('meter', (event) => setMeter({ l: event.l, r: event.r }))
 
   useSubscribe('key-down', (event) => {
     setPressed((previous) => {
@@ -695,7 +692,6 @@ export default function App() {
       {!compact && (
         <ChannelsMeter
           voices={voiceList}
-          meter={meter}
           collapsed={!channelsOpen}
           onToggle={() => setChannelsOpen((value) => !value)}
         />

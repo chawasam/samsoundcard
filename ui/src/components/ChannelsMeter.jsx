@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import clsx from 'clsx'
-import { call } from '../lib/api'
+import { call, on } from '../lib/api'
 import { t } from '../lib/i18n'
 
 function formatTime(seconds) {
@@ -29,9 +29,24 @@ function MeterBar({ value, hold }) {
   )
 }
 
-export default function ChannelsMeter({ voices, meter, collapsed, onToggle }) {
+export default function ChannelsMeter({ voices, collapsed, onToggle }) {
+  // The meter arrives ~30 times a second: kept here so only this bar re-renders, not the app.
+  const [meter, setMeter] = useState({ l: 0, r: 0 })
   const [hold, setHold] = useState({ l: 0, r: 0 })
   const [countUp, setCountUp] = useState(true)
+
+  useEffect(() => {
+    let unlisten = null
+    let cancelled = false
+    on('meter', (event) => setMeter({ l: event.l, r: event.r })).then((fn) => {
+      if (cancelled) fn()
+      else unlisten = fn
+    })
+    return () => {
+      cancelled = true
+      if (unlisten) unlisten()
+    }
+  }, [])
 
   useEffect(() => {
     setHold((previous) => ({

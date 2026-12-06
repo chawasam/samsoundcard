@@ -11,12 +11,16 @@ use symphonia::core::meta::MetadataOptions;
 use symphonia::core::probe::Hint;
 
 pub const PEAK_BUCKETS: usize = 2048;
+/// Largest stored sample value (+6 dBFS), see `Sample::from_interleaved`.
+const HEADROOM: f32 = 2.0;
 
 /// Decoded audio, immutable after construction, shared as `Arc<Sample>`.
 pub struct Sample {
     pub rate: u32,
-    /// Interleaved stereo.
-    pub data: Vec<f32>,
+    /// Interleaved stereo, 16-bit: half the RAM of f32, and 16 bits already cover playback
+    /// (96 dB; https://people.xiph.org/~xiphmont/demo/neil-young.html). One of those bits is
+    /// headroom above 0 dBFS, which leaves ~90 dB. Read with `frame`.
+    pub data: Vec<i16>,
     pub frames: usize,
     /// [min, max] of the mono sum per bucket, for the waveform UI.
     pub peaks: Vec<[f32; 2]>,
@@ -29,7 +33,17 @@ impl Sample {
         let frames = data.len() / 2;
         let peaks = compute_peaks(&data, frames);
         let lufs = measure_lufs(&data, rate);
+        // Stored at half scale: decoded mp3/resampled peaks can go a little over 0 dBFS, and
+        // the key's gain may turn them down again, so they must not be clipped here.
+        let data = data.iter().map(|&v| (v.clamp(-HEADROOM, HEADROOM) * (32767.0 / HEADROOM)).round() as i16).collect();
         Sample { rate, data, frames, peaks, lufs }
+    }
+
+    /// Frame `i` as (left, right), full scale = 1.0.
+    #[inline]
+    pub fn frame(&self, i: usize) -> (f32, f32) {
+        const SCALE: f32 = HEADROOM / 32767.0;
+        (self.data[i * 2] as f32 * SCALE, self.data[i * 2 + 1] as f32 * SCALE)
     }
 
     pub fn duration(&self) -> f64 {
@@ -64,7 +78,7 @@ fn measure_lufs(data: &[f32], rate: u32) -> Option<f64> {
 }
 
 /// Decode any supported file to interleaved stereo at `target_rate`.
-/// Longest sound a key can hold. Decoded audio lives in RAM (48 kHz stereo f32 is ~23 MB a
+/// Longest sound a key can hold. Decoded audio lives in RAM (48 kHz stereo 16-bit is ~11.5 MB a
 /// minute); an hour-long stream recording would need GBs and could take the app down.
 pub const MAX_DECODE_SECS: u64 = 30 * 60;
 
@@ -102,7 +116,10 @@ fn decode(path: &Path, target_rate: u32) -> Result<Sample, String> {
         .make(&track.codec_params, &DecoderOptions::default())
         .map_err(|e| err(&e))?;
 
-    let mut stereo: Vec<f32> = Vec::new();
+    // Reserve the whole file up front when its length is known: growing by doubling would hold
+    // up to twice the data during the decode.
+    let known = track.codec_params.n_frames.unwrap_or(0).min(MAX_DECODE_SECS * src_rate as u64);
+    let mut stereo: Vec<f32> = Vec::with_capacity(known as usize * 2);
     let mut buf: Option<SampleBuffer<f32>> = None;
     loop {
         let packet = match format.next_packet() {
@@ -139,7 +156,7 @@ fn decode(path: &Path, target_rate: u32) -> Result<Sample, String> {
     if stereo.is_empty() {
         return Err(err(&"no audio decoded"));
     }
-    let data = resample(&stereo, src_rate, target_rate);
+    let data = if src_rate == target_rate { stereo } else { resample(&stereo, src_rate, target_rate) };
     Ok(Sample::from_interleaved(data, target_rate))
 }
 
@@ -167,15 +184,37 @@ fn push_stereo(out: &mut Vec<f32>, s: &[f32], ch: usize) {
 }
 
 /// Offline windowed-sinc resampler (Blackman window, 16 zero crossings per side).
+/// The kernel is read from a table with linear interpolation between entries instead of
+/// computing sin/cos for every tap (J. O. Smith, "Digital Audio Resampling",
+/// https://ccrma.stanford.edu/~jos/resample/Implementation.html).
 pub fn resample(input: &[f32], src: u32, dst: u32) -> Vec<f32> {
     if src == dst || src == 0 {
         return input.to_vec();
     }
     const HALF: i64 = 16;
+    // Table entries per input sample; 4096 keeps the interpolation error far below 16-bit.
+    const STEPS: usize = 4096;
     let ratio = dst as f64 / src as f64;
     let in_frames = (input.len() / 2) as i64;
     let out_frames = (in_frames as f64 * ratio).round() as usize;
     let cutoff = ratio.min(1.0);
+    let table: Vec<f64> = (0..=HALF as usize * STEPS + 1)
+        .map(|n| {
+            let x = n as f64 / STEPS as f64;
+            let u = x / HALF as f64;
+            if u >= 1.0 {
+                return 0.0;
+            }
+            let window = 0.42 + 0.5 * (PI * u).cos() + 0.08 * (2.0 * PI * u).cos();
+            cutoff * sinc(cutoff * x) * window
+        })
+        .collect();
+    let kernel = |x: f64| {
+        let pos = x.abs() * STEPS as f64;
+        let n = pos as usize;
+        let f = pos - n as f64;
+        table[n] + (table[n + 1] - table[n]) * f
+    };
     let mut out = Vec::with_capacity(out_frames * 2);
     for o in 0..out_frames {
         let t = o as f64 / ratio;
@@ -186,12 +225,10 @@ pub fn resample(input: &[f32], src: u32, dst: u32) -> Vec<f32> {
                 continue;
             }
             let x = t - k as f64;
-            let u = x / HALF as f64;
-            if u.abs() >= 1.0 {
+            if x.abs() >= HALF as f64 {
                 continue;
             }
-            let window = 0.42 + 0.5 * (PI * u).cos() + 0.08 * (2.0 * PI * u).cos();
-            let w = cutoff * sinc(cutoff * x) * window;
+            let w = kernel(x);
             l += w * input[(k * 2) as usize] as f64;
             r += w * input[(k * 2 + 1) as usize] as f64;
             wsum += w;

@@ -515,9 +515,26 @@ fn decode_wav_roundtrip() {
     let expect = (frames as f64 * RATE as f64 / 44_100.0).round() as usize;
     assert!((s.frames as i64 - expect as i64).abs() <= 1);
     let mid = s.frames / 2;
-    assert!((s.data[mid * 2] - 0.25).abs() < 0.01);
-    assert_eq!(s.data[mid * 2], s.data[mid * 2 + 1]);
+    let (l, r) = s.frame(mid);
+    assert!((l - 0.25).abs() < 0.01);
+    assert_eq!(l, r);
     assert_eq!(s.peaks.len(), PEAK_BUCKETS);
+    // The cache keeps samples for the session: no spare capacity, on either decode path.
+    assert_eq!(s.data.capacity(), s.data.len());
+    let same = decode_file(&path, 44_100).unwrap();
+    assert_eq!(same.frames, frames as usize);
+    assert_eq!(same.data.capacity(), same.data.len());
+}
+
+#[test]
+fn stored_samples_keep_peaks_above_full_scale() {
+    // Decoded mp3s and resampled masters go a little over 1.0; the key's gain may turn them
+    // down, so storing them must not clip.
+    let s = Sample::from_interleaved(vec![1.5, -1.5, 0.001, -0.001], RATE);
+    let (l, r) = s.frame(0);
+    assert!((l - 1.5).abs() < 1e-3 && (r + 1.5).abs() < 1e-3);
+    let (l, r) = s.frame(1);
+    assert!((l - 0.001).abs() < 1e-4 && (r + 0.001).abs() < 1e-4);
 }
 
 #[test]
