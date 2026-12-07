@@ -129,6 +129,8 @@ export default function App() {
         next[event.voice] = {
           key: event.key,
           voice: event.voice,
+          // A voice keeps the bank it started in: switching banks mid-play must not relabel it.
+          bank: current ? current.bank : activeBankRef.current,
           pos: event.pos != null ? event.pos : current ? current.pos : 0,
           len: event.len != null ? event.len : current ? current.len : 0,
           paused: event.kind === 'paused',
@@ -384,14 +386,13 @@ export default function App() {
 
   const voiceList = useMemo(() => {
     if (!appState) return []
-    const bank = appState.keymap.activeBank
-    const keys = (appState.keymap.banks[bank] && appState.keymap.banks[bank].keys) || {}
     return Object.values(voices).map((voice) => {
-      const slot = keys[hex(voice.key)]
+      const bank = appState.keymap.banks[voice.bank]
+      const slot = bank && bank.keys[hex(voice.key)]
       return {
         ...voice,
         cap: CAPS[voice.key] || hex(voice.key),
-        label: slot ? slot.label || baseName(slot.file) : hex(voice.key),
+        label: slot ? slot.label || baseName(slot.file) : '',
         color: slot && slot.color,
       }
     })

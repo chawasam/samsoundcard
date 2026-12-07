@@ -1,11 +1,11 @@
 {
-  "version": "0.1.10",
-  "notes": "ใช้แรมน้อยลงมาก โหลดเสียงเร็วขึ้น / Much less memory, faster loading",
-  "pub_date": "2026-12-06T05:10:53Z",
+  "version": "0.1.11",
+  "notes": "ปุ่มเลือกภาษาเป็นรูปธง ซ่อนรหัสปุ่มที่ไม่จำเป็น / Flag language buttons, hide key codes",
+  "pub_date": "2026-12-07T00:50:45Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRcXNpZWlzMk9nc05kS2RINE5GZXVSbVhyNDdMeEFpOXRTTWZIeWRjZ0Y0TXNEWnl0RUFzejArZEQ1clBXUmYxU2dxTWxCdTVZWFFXU0I3dCtCQjdIVUJIeDJ5OTE4Umc0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NTMzODQ1CWZpbGU6U2FtU291bmRDYXJkXzAuMS4xMF94NjQtc2V0dXAuZXhlCXZlcnNpb246MC4xLjEwCkhJdC90aW5aOVNPQVlDbEV1cE1BdllwZGNYc3dJQlBqdEFWSWFMZ05HTE5VNG1idVBRanBWZU5idXU0cHN6M0pzVnYwbmVZNDBRV0xMYTJIK01zR0JBPT0K",
-      "url": "https://github.com/chawasam/samsoundcard/releases/download/v0.1.10/SamSoundCard_0.1.10_x64-setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRcXNpZWlzMk9nc0NwTmJ5UU9FSEl3R0ZEU3E5N1Nrcmw2U3dqVmovZ1MvSWFTTzd3cDdudGNja0d5WmJTWmJKc1ZGVGhXMFBQYWIrQUh3eDgxMnhLTnFodzc3c2d1b1EwPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NjA0NjM5CWZpbGU6U2FtU291bmRDYXJkXzAuMS4xMV94NjQtc2V0dXAuZXhlCXZlcnNpb246MC4xLjExCk1zVElxZWVoemFFdTBzYnFJbzBsbVRpV2RpUmtHZFZFMUZyZ1liZk14eXhJbTQyVkNWWkNaQXVDV0lxMzQ3Y0JxcERKTlp2R2NDUkd3cmx2M1RBU0NnPT0K",
+      "url": "https://github.com/chawasam/samsoundcard/releases/download/v0.1.11/SamSoundCard_0.1.11_x64-setup.exe"
     }
   }
 }

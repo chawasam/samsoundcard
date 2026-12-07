@@ -15,7 +15,7 @@ import {
   openUrl,
   TIKTOK_URL,
 } from '../lib/api'
-import { t } from '../lib/i18n'
+import { getLanguage, t } from '../lib/i18n'
 import { toast } from '../lib/toast'
 import { ACCENTS, THEMES, applyAccent } from '../lib/theme'
 import { ALL_KEYS, hex } from '../lib/layout'
@@ -617,22 +617,26 @@ export default function Toolbar({ state, selected, onOpenPrefs, onOpenMidi, onOp
         <button
           type="button"
           onClick={() => call('set_prefs', { patch: { language: 'th' } })}
+          title="ไทย"
+          aria-label="ไทย"
           className={clsx(
-            'h-7 px-2 text-[length:calc(10px*var(--ts))] font-semibold transition-colors duration-150',
-            prefs.language === 'th' ? 'bg-violet-500 text-white' : 'text-zinc-600 dark:text-zinc-300',
+            'flex h-7 items-center px-1.5 transition-[background-color,opacity] duration-150',
+            getLanguage() === 'th' ? 'bg-violet-500' : 'opacity-50 hover:opacity-100',
           )}
         >
-          TH
+          <ThaiFlag />
         </button>
         <button
           type="button"
           onClick={() => call('set_prefs', { patch: { language: 'en' } })}
+          title="English"
+          aria-label="English"
           className={clsx(
-            'h-7 px-2 text-[length:calc(10px*var(--ts))] font-semibold transition-colors duration-150',
-            prefs.language === 'en' ? 'bg-violet-500 text-white' : 'text-zinc-600 dark:text-zinc-300',
+            'flex h-7 items-center px-1.5 transition-[background-color,opacity] duration-150',
+            getLanguage() === 'en' ? 'bg-violet-500' : 'opacity-50 hover:opacity-100',
           )}
         >
-          EN
+          <UkFlag />
         </button>
       </div>
 
@@ -731,5 +735,33 @@ export default function Toolbar({ state, selected, onOpenPrefs, onOpenMidi, onOp
       <HelpDialog open={helpOpen} onClose={() => setHelpOpen(false)} />
       <AboutDialog open={aboutOpen} onClose={() => setAboutOpen(false)} state={state} />
     </div>
+  )
+}
+
+// Inline SVG: Windows has no flag emoji (it shows the letters instead).
+const FLAG = 'h-[calc(14px*var(--ts))] w-[calc(21px*var(--ts))] rounded-[2px] shadow-[0_0_0_1px_rgba(0,0,0,0.15)]'
+
+function ThaiFlag() {
+  return (
+    <svg viewBox="0 0 9 6" className={FLAG} preserveAspectRatio="none" aria-hidden="true">
+      <rect width="9" height="6" fill="#A51931" />
+      <rect y="1" width="9" height="4" fill="#F4F5F8" />
+      <rect y="2" width="9" height="2" fill="#2D2A4A" />
+    </svg>
+  )
+}
+
+function UkFlag() {
+  return (
+    <svg viewBox="0 0 60 30" className={FLAG} preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <clipPath id="ssc-uk-t">
+        <path d="M30,15 h30 v15 z v15 h-30 z h-30 v-15 z v-15 h30 z" />
+      </clipPath>
+      <rect width="60" height="30" fill="#012169" />
+      <path d="M0,0 L60,30 M60,0 L0,30" stroke="#fff" strokeWidth="6" />
+      <path d="M0,0 L60,30 M60,0 L0,30" clipPath="url(#ssc-uk-t)" stroke="#C8102E" strokeWidth="4" />
+      <path d="M30,0 v30 M0,15 h60" stroke="#fff" strokeWidth="10" />
+      <path d="M30,0 v30 M0,15 h60" stroke="#C8102E" strokeWidth="6" />
+    </svg>
   )
 }

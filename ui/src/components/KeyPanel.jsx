@@ -324,10 +324,7 @@ export default function KeyPanel({ state, selected, play }) {
         )}
 
         <div className="space-y-1.5">
-          <div className="flex items-baseline justify-between">
-            <span className="text-[length:calc(10px*var(--ts))] uppercase tracking-wider text-zinc-500">{t('panel.file')}</span>
-            <span className="text-[length:calc(10px*var(--ts))] tabular-nums text-zinc-500">{hex(selected[0])}</span>
-          </div>
+          <div className="text-[length:calc(10px*var(--ts))] uppercase tracking-wider text-zinc-500">{t('panel.file')}</div>
           <div className="truncate text-sm font-semibold" title={slot.file}>
             {baseName(slot.file) || '—'}
           </div>
